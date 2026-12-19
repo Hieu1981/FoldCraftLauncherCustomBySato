@@ -1,8 +1,24 @@
 {
-  "id": 1,
-  "enabled": false,
-  "title": "Thông báo từ Ikawa_Sato",
-  "message": "Chào mừng bạn đến với Fold Craft Launcher (Zalith 2 UI)!",
-  "actionText": "Xem bản phát hành",
+  "id": 2,
+  "enabled": true,
+  "title": "Message from Sato",
+  "message": "Cảm ơn bạn đã sử dụng phiên bản này!.
+  -tính năng đăng nhập tài khoản Microsoft hiện đang được sét duyệt,
+  sẽ có thông báo sau khi hoàn tất.
+  -hiện tại đây là phiên bản beta nên còn nhiều chỗ sai sót,
+  nếu gặp lỗi trong quá trình sử dụng
+  bạn có thể góp ý qua email của tôi: 
+  ikawa.sato000@gmail.com
+  - English: 
+  Thank you for using this version! 
+  - The Microsoft account login feature 
+  is currently awaiting approval from Mojang;
+  a notification will be sent once it is ready. 
+  - As this is a beta version, there may still be some issues. 
+  If you encounter any errors while using it,
+  please feel free to provide feedback via my email:
+  ikawa.sato000@gmail.com
+  ",
+  "actionText": "View the release ",
   "actionUrl": "https://github.com/Hieu1981/FoldCraftLauncherModUibySato/releases"
 }
