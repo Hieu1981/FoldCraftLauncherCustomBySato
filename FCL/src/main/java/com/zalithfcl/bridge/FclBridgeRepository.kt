@@ -136,7 +136,7 @@ class FclBridgeRepository(private val context: Context) {
 
     fun currentProfile(): Profile = Profiles.getSelectedProfile()
 
-    fun currentGlobalSetting(): VersionSetting = currentProfile().global
+    fun currentGlobalSetting(): VersionSetting = currentProfile().globalVersionSetting
 
     fun refreshAll() {
         runCatching {
