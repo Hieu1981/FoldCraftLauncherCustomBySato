@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -143,7 +144,12 @@ fun ZalithMainScreen(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        val rootModifier = if (uiPrefs.padForCutout) {
+            Modifier.fillMaxSize().displayCutoutPadding()
+        } else {
+            Modifier.fillMaxSize()
+        }
+        Column(modifier = rootModifier) {
             // Signature Zalith Launcher 2 TopBar (44dp)
             Row(
                 modifier = Modifier
@@ -294,6 +300,7 @@ fun ZalithMainScreen(
                         ZalithRoute.LOGS -> LogViewScreen(repository = repository)
 
                         ZalithRoute.SETTINGS -> SettingsScreen(
+                            repository = repository,
                             settings = settings,
                             downloadSettings = downloadSettings,
                             profiles = profiles,

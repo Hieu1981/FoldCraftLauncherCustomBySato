@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -32,6 +33,7 @@ class ZalithMainActivity : FCLActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         repository = FclBridgeRepository(this)
+        repository.applyCutoutFullscreen(this, repository.uiPrefs.value.ignoreCutout)
 
         LauncherHelper.onOpenModLoaderInstaller = {
             requestedRoute.value = ZalithRoute.DOWNLOAD
@@ -52,6 +54,10 @@ class ZalithMainActivity : FCLActivity() {
             val prefs by repository.uiPrefs.collectAsStateWithLifecycle()
             val darkTheme = if (prefs.followSystemTheme) isSystemInDarkTheme() else prefs.darkTheme
 
+            LaunchedEffect(prefs.ignoreCutout) {
+                repository.applyCutoutFullscreen(this@ZalithMainActivity, prefs.ignoreCutout)
+            }
+
             ZalithFclTheme(
                 colorTheme = prefs.colorTheme,
                 darkTheme = darkTheme
@@ -68,7 +74,15 @@ class ZalithMainActivity : FCLActivity() {
     override fun onResume() {
         super.onResume()
         if (::repository.isInitialized) {
+            repository.applyCutoutFullscreen(this, repository.uiPrefs.value.ignoreCutout)
             repository.refreshAll()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::repository.isInitialized) {
+            repository.applyCutoutFullscreen(this, repository.uiPrefs.value.ignoreCutout)
         }
     }
 

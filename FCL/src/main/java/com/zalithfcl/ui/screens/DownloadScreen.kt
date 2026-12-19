@@ -173,11 +173,12 @@ fun DownloadScreen(
     }
 
     Row(modifier = Modifier.fillMaxSize()) {
-        // Zalith2 signature Left NavigationRail
+        // Zalith2 signature Left NavigationRail (fixed width avoids Compose stretch)
         Column(
             modifier = Modifier
+                .width(100.dp)
                 .fillMaxHeight()
-                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
+                .padding(start = 6.dp, top = 8.dp, bottom = 8.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)

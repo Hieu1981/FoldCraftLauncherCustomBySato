@@ -3,9 +3,15 @@ package com.zalithfcl.bridge
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.view.WindowManager
 import android.widget.Toast
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.mio.JavaManager
 import com.mio.data.Renderer
+import com.mio.device.VulkanCheckManager
 import com.mio.download.DownloadManager
 import com.mio.download.DownloadTaskInfo
 import com.mio.manager.RendererManager
@@ -24,6 +30,7 @@ import com.tungsten.fcl.setting.Profile
 import com.tungsten.fcl.setting.Profiles
 import com.tungsten.fcl.setting.VersionSetting
 import com.tungsten.fcl.ui.TaskDialog
+import com.tungsten.fcl.upgrade.UpdateChecker
 import com.tungsten.fcl.util.TaskCancellationAction
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fclcore.auth.Account
@@ -38,15 +45,18 @@ import com.tungsten.fclcore.game.GameComponentType
 import com.tungsten.fclcore.game.JavaVersion
 import com.tungsten.fclcore.game.Version
 import com.tungsten.fclcore.mod.LocalModFile
+import com.tungsten.fclcore.mod.RemoteModCache
 import com.tungsten.fclcore.task.Schedulers
 import com.tungsten.fclcore.task.Task
 import com.tungsten.fclcore.task.TaskExecutor
 import com.tungsten.fclcore.task.TaskListener
+import com.tungsten.fclcore.util.Logging
 import com.tungsten.fclcore.util.platform.MemoryUtils
-import com.tungsten.fcllibrary.browser.FileBrowser
-import com.tungsten.fcllibrary.browser.options.LibMode
-import com.tungsten.fcllibrary.browser.options.SelectionMode
 import com.tungsten.fcllibrary.component.FCLActivity
+import com.tungsten.fcllibrary.component.theme.ThemeData
+import com.tungsten.fcllibrary.component.theme.ThemeEngine
+import com.tungsten.fcllibrary.util.LocaleUtils
+import com.tungsten.fcllibrary.util.UiScale
 import com.zalithfcl.ui.theme.ActionMenuSide
 import com.zalithfcl.ui.theme.ColorThemeType
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +66,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Paths
 import java.util.UUID
 import java.util.function.Consumer
 
@@ -65,7 +77,15 @@ data class UiPreferences(
     val followSystemTheme: Boolean = true,
     val actionMenuSide: ActionMenuSide = ActionMenuSide.RIGHT,
     val backgroundOpacity: Int = 92,
-    val autoExitLauncher: Boolean = false
+    val autoExitLauncher: Boolean = false,
+    val ignoreCutout: Boolean = true,
+    val padForCutout: Boolean = false,
+    val disableFullscreenInput: Boolean = false,
+    val allowScreenshots: Boolean = true,
+    val vibrationDuration: Int = 30,
+    val closeSkinModel: Boolean = false,
+    val uiScale: Int = 100,
+    val languageIndex: Int = 0
 )
 
 data class AccountSummary(
@@ -239,18 +259,30 @@ class FclBridgeRepository(private val context: Context) {
         val theme = ColorThemeType.entries.find { it.name == themeName } ?: ColorThemeType.GLACIER
         val sideName = prefs.getString("action_menu_side", ActionMenuSide.RIGHT.name)
         val side = ActionMenuSide.entries.find { it.name == sideName } ?: ActionMenuSide.RIGHT
+        val closeSkin = runCatching { ThemeEngine.getInstance().getTheme().closeSkinModel }.getOrDefault(false)
+        val scale = runCatching { UiScale.getScale(context) }.getOrDefault(100)
+        val lang = runCatching { LocaleUtils.getLanguage(context) }.getOrDefault(0)
         return UiPreferences(
             colorTheme = theme,
             darkTheme = prefs.getBoolean("dark_theme", true),
             followSystemTheme = prefs.getBoolean("follow_system_theme", true),
             actionMenuSide = side,
             backgroundOpacity = prefs.getInt("background_opacity", 92),
-            autoExitLauncher = launcherPrefs.getBoolean("autoExitLauncher", false)
+            autoExitLauncher = launcherPrefs.getBoolean("autoExitLauncher", false),
+            ignoreCutout = prefs.getBoolean("ignore_cutout", true),
+            padForCutout = prefs.getBoolean("pad_for_cutout", false),
+            disableFullscreenInput = launcherPrefs.getBoolean("disableFullscreenInput", false),
+            allowScreenshots = launcherPrefs.getBoolean("allowScreenshots", true),
+            vibrationDuration = launcherPrefs.getInt("vibrationDuration", 30),
+            closeSkinModel = closeSkin,
+            uiScale = scale,
+            languageIndex = lang
         )
     }
 
     fun updateUiPrefs(transform: (UiPreferences) -> UiPreferences) {
-        val updated = transform(_uiPrefs.value)
+        val previous = _uiPrefs.value
+        val updated = transform(previous)
         _uiPrefs.value = updated
         prefs.edit()
             .putString("color_theme", updated.colorTheme.name)
@@ -258,10 +290,48 @@ class FclBridgeRepository(private val context: Context) {
             .putBoolean("follow_system_theme", updated.followSystemTheme)
             .putString("action_menu_side", updated.actionMenuSide.name)
             .putInt("background_opacity", updated.backgroundOpacity)
+            .putBoolean("ignore_cutout", updated.ignoreCutout)
+            .putBoolean("pad_for_cutout", updated.padForCutout)
             .apply()
         launcherPrefs.edit()
             .putBoolean("autoExitLauncher", updated.autoExitLauncher)
+            .putBoolean("disableFullscreenInput", updated.disableFullscreenInput)
+            .putBoolean("allowScreenshots", updated.allowScreenshots)
+            .putInt("vibrationDuration", updated.vibrationDuration)
             .apply()
+        if (updated.closeSkinModel != previous.closeSkinModel) {
+            runCatching {
+                ThemeEngine.getInstance().setCloseSkinModel(updated.closeSkinModel)
+                ThemeData.saveTheme(context, ThemeEngine.getInstance().getTheme())
+            }
+        }
+        if (updated.uiScale != previous.uiScale) {
+            runCatching { UiScale.setScale(context, updated.uiScale) }
+        }
+        if (updated.languageIndex != previous.languageIndex) {
+            runCatching { LocaleUtils.changeLanguage(context, updated.languageIndex) }
+        }
+    }
+
+    fun applyCutoutFullscreen(activity: Activity, ignoreCutout: Boolean) {
+        val window = activity.window ?: return
+        runCatching {
+            ThemeEngine.getInstance().applyAndSave(context, window, ignoreCutout)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val attrs = window.attributes
+                attrs.layoutInDisplayCutoutMode = if (ignoreCutout) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
+                }
+                window.attributes = attrs
+            }
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
     }
 
     fun currentProfile(): Profile = Profiles.getSelectedProfile()
@@ -789,6 +859,91 @@ class FclBridgeRepository(private val context: Context) {
             if (file.exists()) file.writeText("")
             toast("Đã xóa log")
         }
+    }
+
+    // ---- Extra FCL Launcher Options ----
+    fun hasCustomCursor(): Boolean =
+        File(FCLPath.FILES_DIR, "cursor.png").exists() || File(FCLPath.FILES_DIR, "cursor.gif").exists()
+
+    fun pickCustomCursor(activity: FCLActivity, onChanged: () -> Unit) {
+        activity.fileLauncher.launchSingleSelection(null, listOf(".png", ".gif"), false) { files ->
+            val selected = files?.firstOrNull() ?: return@launchSingleSelection
+            runCatching {
+                resetCustomCursor(silent = true)
+                val ext = if (selected.fileName(activity).endsWith(".gif", ignoreCase = true)) "gif" else "png"
+                val dest = File(FCLPath.FILES_DIR, "cursor.$ext")
+                selected.copyTo(activity, dest)
+                toast("Đã đặt con trỏ tùy chỉnh: cursor.$ext")
+                onChanged()
+            }.onFailure {
+                toast("Lỗi chọn con trỏ: ${it.message}")
+            }
+        }
+    }
+
+    fun resetCustomCursor(silent: Boolean = false) {
+        runCatching {
+            Files.deleteIfExists(Paths.get(FCLPath.FILES_DIR, "cursor.png"))
+            Files.deleteIfExists(Paths.get(FCLPath.FILES_DIR, "cursor.gif"))
+            if (!silent) toast("Đã khôi phục con trỏ mặc định")
+        }
+    }
+
+    fun clearModCache() {
+        Task.runAsync { RemoteModCache.clear() }.whenComplete(
+            Schedulers.androidUIThread(),
+            Task.FinalizedCallback { err ->
+                if (err == null) toast("Đã xóa bộ nhớ đệm Mod/Modrinth")
+                else toast("Lỗi xóa cache: ${err.message}")
+            }
+        ).start()
+    }
+
+    fun exportLauncherLog() {
+        runCatching {
+            val logFile = File(FCLPath.LOG_DIR, "launcher_export.log")
+            logFile.parentFile?.mkdirs()
+            Files.write(logFile.toPath(), Logging.getRawLogs())
+            toast("Đã xuất log: ${logFile.absolutePath}")
+        }.onFailure {
+            toast("Xuất log thất bại: ${it.message}")
+        }
+    }
+
+    suspend fun checkVulkan(): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val cur = currentGlobalSetting()
+            val useCustom = !cur.isVKDriverSystem
+            val driver = if (useCustom) {
+                DriverPlugin.driverList.firstOrNull { it.driver == cur.driver } ?: DriverPlugin.driverList.firstOrNull()
+            } else null
+            val caps = VulkanCheckManager.check(useCustom, driver)
+            if (caps != null) {
+                "Vulkan ${caps.versionString} • ${caps.extensions.size} extensions • CustomDriver=${caps.usedCustomDriver}"
+            } else {
+                "Thiết bị/Driver hiện tại không hỗ trợ Vulkan"
+            }
+        }.getOrElse { "Lỗi kiểm tra Vulkan: ${it.message}" }
+    }
+
+    fun checkForUpdates() {
+        val checker = UpdateChecker.getInstance()
+        if (checker.isChecking) return
+        checker.checkManually(context).whenComplete(
+            Schedulers.androidUIThread(),
+            Task.FinalizedCallback { err ->
+                if (err != null) toast("Kiểm tra cập nhật thất bại: ${err.message}")
+            }
+        ).start()
+    }
+
+    fun showChangelog() {
+        UpdateChecker.getInstance().showCurrentChangelog(context).whenComplete(
+            Schedulers.androidUIThread(),
+            Task.FinalizedCallback { err ->
+                if (err != null) toast("Không tải được changelog: ${err.message}")
+            }
+        ).start()
     }
 
     private fun toast(message: String) {

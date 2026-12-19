@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,14 +30,17 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VideogameAsset
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -53,23 +58,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mio.data.Renderer
 import com.mio.plugin.DriverPlugin
+import com.tungsten.fcl.BuildConfig
 import com.tungsten.fcl.setting.Controller
 import com.tungsten.fcl.setting.DownloadSource
 import com.tungsten.fcl.setting.VersionSetting
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fclcore.game.JavaVersion
+import com.tungsten.fcllibrary.component.FCLActivity
+import com.tungsten.fcllibrary.util.UiScale
 import com.zalithfcl.bridge.DownloadSettingsSnapshot
+import com.zalithfcl.bridge.FclBridgeRepository
 import com.zalithfcl.bridge.PluginSummary
 import com.zalithfcl.bridge.ProfileSummary
 import com.zalithfcl.bridge.RuntimeSettingsSnapshot
@@ -77,6 +88,7 @@ import com.zalithfcl.bridge.UiPreferences
 import com.zalithfcl.ui.theme.ActionMenuSide
 import com.zalithfcl.ui.theme.ColorThemeType
 import com.zalithfcl.ui.theme.primaryDark
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class SettingsTab(
@@ -94,14 +106,30 @@ private enum class SettingsTab(
     ABOUT("Thông tin", Icons.Rounded.Info, divisionBefore = true)
 }
 
+private val fclLanguages = listOf(
+    0 to "Hệ thống",
+    1 to "English",
+    2 to "简体中文",
+    3 to "Русский",
+    4 to "Português (BR)",
+    5 to "فارسی",
+    6 to "Українська",
+    7 to "Deutsch",
+    8 to "繁體中文 (HK)",
+    9 to "日本語",
+    10 to "Türkçe",
+    11 to "繁體中文 (TW)"
+)
+
 /**
- * Mirrors Zalith Launcher 2's SettingsScreen left NavigationRail layout,
- * grouping ALL FCL-specific capabilities cleanly into dedicated "FCL:" setting tabs
- * so the old FCL launcher UI is completely eliminated.
+ * Mirrors Zalith Launcher 2's sleek left NavigationRail (fixed 108dp width so the
+ * content area fills the rest of the screen cleanly) with ALL original FCL toggles
+ * and editors grouped neatly into the FCL tabs without duplicating Zalith2 theme controls.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
+    repository: FclBridgeRepository,
     settings: RuntimeSettingsSnapshot,
     downloadSettings: DownloadSettingsSnapshot,
     profiles: List<ProfileSummary>,
@@ -122,34 +150,41 @@ fun SettingsScreen(
     onOpenShell: () -> Unit,
     onOpenLogs: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var selectedTab by remember { mutableStateOf(SettingsTab.RENDERER) }
     var javaArgsDraft by remember(settings.javaArgs) { mutableStateOf(settings.javaArgs) }
     var mcArgsDraft by remember(settings.minecraftArgs) { mutableStateOf(settings.minecraftArgs) }
     var serverIpDraft by remember(settings.serverIp) { mutableStateOf(settings.serverIp) }
+    var vulkanCheckResult by remember { mutableStateOf<String?>(null) }
+    var checkingVulkan by remember { mutableStateOf(false) }
+    var hasCursor by remember { mutableStateOf(repository.hasCustomCursor()) }
 
     Row(modifier = Modifier.fillMaxSize()) {
-        // Authentic Zalith2 Left NavigationRail with section dividers
+        // Fixed-width Zalith2 NavigationRail (prevents HorizontalDivider from stretching rail to 50%)
         Column(
             modifier = Modifier
+                .width(108.dp)
                 .fillMaxHeight()
-                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp)
+                .padding(start = 6.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             SettingsTab.entries.forEach { tab ->
                 if (tab.divisionBefore) {
                     HorizontalDivider(
                         modifier = Modifier
                             .padding(vertical = 6.dp)
-                            .fillMaxWidth(0.5f)
+                            .width(52.dp)
                             .alpha(0.35f)
                     )
                 }
                 NavigationRailItem(
                     selected = selectedTab == tab,
                     onClick = { selectedTab = tab },
-                    icon = { Icon(tab.icon, contentDescription = tab.title) },
+                    icon = { Icon(tab.icon, contentDescription = tab.title, modifier = Modifier.size(20.dp)) },
                     label = {
                         Text(
                             text = tab.title,
@@ -162,13 +197,13 @@ fun SettingsScreen(
             }
         }
 
-        // Right Content Panel (Zalith2 grouped rounded cards)
+        // Right Content Panel (fills remaining ~88% of screen width cleanly)
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
+                .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (selectedTab) {
@@ -209,6 +244,29 @@ fun SettingsScreen(
                             checked = settings.notCheckVulkan,
                             onCheckedChange = { onUpdateGlobalSetting { isNotCheckVulkan = it } }
                         )
+                        HorizontalDivider()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FilledTonalButton(
+                                enabled = !checkingVulkan,
+                                onClick = {
+                                    scope.launch {
+                                        checkingVulkan = true
+                                        vulkanCheckResult = repository.checkVulkan()
+                                        checkingVulkan = false
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                if (checkingVulkan) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                else Text("Kiểm tra Vulkan")
+                            }
+                            vulkanCheckResult?.let { res ->
+                                Text(res, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
 
                     SettingsSectionCard("Graphics Backend") {
@@ -236,7 +294,7 @@ fun SettingsScreen(
                             (settings.maxMemoryMb.toFloat() / settings.totalMemoryMb.toFloat()).coerceIn(0f, 1f)
                         } else 0.5f
                         Text(
-                            "Đang cấp: ${settings.maxMemoryMb} MB / Tổng ${settings.totalMemoryMb} MB",
+                            "RAM tối đa: ${settings.maxMemoryMb} MB / Tổng ${settings.totalMemoryMb} MB",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -251,6 +309,24 @@ fun SettingsScreen(
                                 onValueChange = { mb -> onUpdateGlobalSetting { maxMemory = (mb / 128f).roundToInt() * 128 } },
                                 valueRange = 512f..maxMemLimit
                             )
+                            HorizontalDivider()
+                            val minEnabled = settings.minMemoryMb > 0
+                            SettingSwitchRow(
+                                title = "Đặt RAM tối thiểu (Xms)",
+                                subtitle = if (minEnabled) "${settings.minMemoryMb} MB" else "Không đặt cố định",
+                                checked = minEnabled,
+                                onCheckedChange = { on ->
+                                    onUpdateGlobalSetting { minMemory = if (on) (settings.maxMemoryMb / 2).coerceAtLeast(256) else null }
+                                }
+                            )
+                            if (minEnabled) {
+                                val minUpper = settings.maxMemoryMb.toFloat().coerceAtLeast(512f)
+                                Slider(
+                                    value = settings.minMemoryMb.toFloat().coerceIn(256f, minUpper),
+                                    onValueChange = { mb -> onUpdateGlobalSetting { minMemory = (mb / 128f).roundToInt() * 128 } },
+                                    valueRange = 256f..minUpper
+                                )
+                            }
                         }
                     }
 
@@ -326,6 +402,61 @@ fun SettingsScreen(
                             Text("  Mở trình chỉnh sửa nút bấm ảo")
                         }
                     }
+
+                    SettingsSectionCard("Tùy chọn nhập liệu & Con trỏ FCL") {
+                        Text(
+                            "Độ rung khi nhấn nút ảo: ${uiPrefs.vibrationDuration} ms",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Slider(
+                            value = uiPrefs.vibrationDuration.toFloat().coerceIn(0f, 200f),
+                            onValueChange = { v -> onUpdateUiPrefs { it.copy(vibrationDuration = v.roundToInt()) } },
+                            valueRange = 0f..200f
+                        )
+                        HorizontalDivider()
+                        SettingSwitchRow(
+                            title = "Tắt nhập liệu toàn màn hình (IME)",
+                            subtitle = "Dành cho mod TouchController hoặc một số máy lỗi bàn phím ảo",
+                            checked = uiPrefs.disableFullscreenInput,
+                            onCheckedChange = { onUpdateUiPrefs { p -> p.copy(disableFullscreenInput = it) } }
+                        )
+                        HorizontalDivider()
+                        SettingSwitchRow(
+                            title = "Cho phép chụp ảnh màn hình trong game",
+                            subtitle = "Tắt cờ bảo vệ cửa sổ khi đang chơi",
+                            checked = uiPrefs.allowScreenshots,
+                            onCheckedChange = { onUpdateUiPrefs { p -> p.copy(allowScreenshots = it) } }
+                        )
+                        HorizontalDivider()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Rounded.Mouse, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                if (hasCursor) "Đang dùng con trỏ tùy chỉnh" else "Đang dùng con trỏ mặc định",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val act = context as? FCLActivity
+                            if (act != null) {
+                                FilledTonalButton(
+                                    onClick = { repository.pickCustomCursor(act) { hasCursor = repository.hasCustomCursor() } },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Chọn PNG/GIF") }
+                            }
+                            if (hasCursor) {
+                                OutlinedButton(
+                                    onClick = {
+                                        repository.resetCustomCursor()
+                                        hasCursor = repository.hasCustomCursor()
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Mặc định") }
+                            }
+                        }
+                    }
                 }
 
                 SettingsTab.LAUNCHER -> {
@@ -351,7 +482,23 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSectionCard("Hiển thị & Hành vi") {
+                    SettingsSectionCard("Màn hình, Phần khuyết (Notch) & Hành vi") {
+                        SettingSwitchRow(
+                            title = "Bỏ qua phần khuyết màn hình (Tràn viền)",
+                            subtitle = "Xóa viền đen cạnh camera nốt ruồi / tai thỏ (áp dụng cả khi vào game)",
+                            checked = uiPrefs.ignoreCutout,
+                            onCheckedChange = { onUpdateUiPrefs { p -> p.copy(ignoreCutout = it) } }
+                        )
+                        if (uiPrefs.ignoreCutout) {
+                            HorizontalDivider()
+                            SettingSwitchRow(
+                                title = "Chừa lề an toàn tránh camera",
+                                subtitle = "Đẩy nội dung vào trong nếu nút bị nốt ruồi che mất",
+                                checked = uiPrefs.padForCutout,
+                                onCheckedChange = { onUpdateUiPrefs { p -> p.copy(padForCutout = it) } }
+                            )
+                        }
+                        HorizontalDivider()
                         SettingSwitchRow(
                             title = "Theo giao diện hệ thống",
                             subtitle = "Tự chuyển Sáng / Tối theo Android",
@@ -385,6 +532,30 @@ fun SettingsScreen(
                             checked = uiPrefs.autoExitLauncher,
                             onCheckedChange = { onUpdateUiPrefs { p -> p.copy(autoExitLauncher = it) } }
                         )
+                    }
+
+                    SettingsSectionCard("Tỉ lệ & Ngôn ngữ FCL (khởi động lại app để áp dụng)") {
+                        Text("Tỉ lệ giao diện (UiScale)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            UiScale.SCALES.forEach { sc ->
+                                FilterChip(
+                                    selected = uiPrefs.uiScale == sc,
+                                    onClick = { onUpdateUiPrefs { it.copy(uiScale = sc) } },
+                                    label = { Text("$sc%") }
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                        Text("Ngôn ngữ tài nguyên FCL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            fclLanguages.forEach { (idx, name) ->
+                                FilterChip(
+                                    selected = uiPrefs.languageIndex == idx,
+                                    onClick = { onUpdateUiPrefs { it.copy(languageIndex = idx) } },
+                                    label = { Text(name) }
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -459,17 +630,38 @@ fun SettingsScreen(
                         SettingSwitchRow("Bỏ qua khôi phục Modpack", "Không tự khôi phục file modpack bị thiếu", settings.notRestoreModpack) { onUpdateGlobalSetting { isNotRestoreModpack = it } }
                         HorizontalDivider()
                         SettingSwitchRow("Bật log debug chi tiết", "Ghi log sâu hơn để chẩn đoán lỗi", settings.debugLog) { onUpdateGlobalSetting { isDebugLog = it } }
+                        HorizontalDivider()
+                        SettingSwitchRow(
+                            title = "Tắt mô hình Skin 3D",
+                            subtitle = "Giảm tải GPU/CPU trên máy yếu (closeSkinModel)",
+                            checked = uiPrefs.closeSkinModel,
+                            onCheckedChange = { onUpdateUiPrefs { p -> p.copy(closeSkinModel = it) } }
+                        )
                     }
 
-                    SettingsSectionCard("Công cụ chẩn đoán") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsSectionCard("Bảo trì, Log & Cập nhật FCL") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(onClick = onOpenLogs, shape = RoundedCornerShape(14.dp)) {
                                 Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(" Xem Log Game")
                             }
+                            FilledTonalButton(onClick = { repository.exportLauncherLog() }, shape = RoundedCornerShape(14.dp)) {
+                                Text("Xuất Log Launcher")
+                            }
+                            FilledTonalButton(onClick = { repository.clearModCache() }, shape = RoundedCornerShape(14.dp)) {
+                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Xóa cache Mod")
+                            }
                             FilledTonalButton(onClick = onOpenShell, shape = RoundedCornerShape(14.dp)) {
                                 Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(" Mở Shell FCL")
+                            }
+                            OutlinedButton(onClick = { repository.checkForUpdates() }, shape = RoundedCornerShape(14.dp)) {
+                                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Kiểm tra cập nhật")
+                            }
+                            OutlinedButton(onClick = { repository.showChangelog() }, shape = RoundedCornerShape(14.dp)) {
+                                Text("Xem Changelog FCL")
                             }
                         }
                     }
@@ -524,7 +716,8 @@ fun SettingsScreen(
 
                 SettingsTab.ABOUT -> {
                     SettingsSectionCard("Zalith Launcher 2 UI × FCL Core") {
-                        InfoLine("Package Name", "com.movtery.zalithlauncher")
+                        InfoLine("Package Name (đang cài)", context.packageName)
+                        InfoLine("Phiên bản", BuildConfig.VERSION_NAME)
                         InfoLine("Kiến trúc", "100% Jetpack Compose UI (Zalith 2) + 100% Nhân FCL (JVMActivity / fclcore / fclauncher / control)")
                         InfoLine("Game chung (Zalith2 path)", FCLPath.SHARED_COMMON_DIR ?: "-")
                         InfoLine("Game riêng tư", FCLPath.PRIVATE_COMMON_DIR ?: "-")
