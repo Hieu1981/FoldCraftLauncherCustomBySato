@@ -866,7 +866,8 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         });
 
         editModeProperty.set(isSimulated());
-        controllerProperty.set(Controllers.findControllerById(activity.getIntent().getExtras().getString("controller")));
+        android.os.Bundle intentExtras = activity.getIntent() != null ? activity.getIntent().getExtras() : null;
+        controllerProperty.set(Controllers.findControllerById(intentExtras != null ? intentExtras.getString("controller") : null));
         selectDefaultViewGroup();
 
         baseLayout = findViewById(R.id.base_layout);

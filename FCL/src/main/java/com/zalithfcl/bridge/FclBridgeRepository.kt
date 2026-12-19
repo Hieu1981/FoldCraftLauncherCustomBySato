@@ -868,8 +868,17 @@ class FclBridgeRepository(private val context: Context) {
         LauncherHelper(activityContext, profile, account, version).launch()
     }
 
-    fun openControllerEditor(activityContext: Context) {
-        activityContext.startActivity(Intent(activityContext, ControllerActivity::class.java))
+    fun openControllerEditor(activityContext: Context, controllerId: String? = null) {
+        val targetId = controllerId
+            ?: runCatching { currentGlobalSetting().controller }.getOrNull()
+            ?: runCatching { Controllers.DEFAULT_CONTROLLER?.id }.getOrNull()
+            ?: "00000000"
+        val intent = Intent(activityContext, ControllerActivity::class.java).apply {
+            putExtras(android.os.Bundle().apply {
+                putString("controller", targetId)
+            })
+        }
+        activityContext.startActivity(intent)
     }
 
     fun openShellActivity(activityContext: Context) {
