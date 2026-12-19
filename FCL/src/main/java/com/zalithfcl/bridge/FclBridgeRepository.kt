@@ -696,7 +696,7 @@ class FclBridgeRepository(private val context: Context) {
 
     // ---- Real FCL Game Version Downloader ----
     fun fetchRemoteGameVersions(onResult: (Result<List<RemoteGameVersionItem>>) -> Unit) {
-        val list = currentProfile().dependency.getVersionList(GameComponentType.GAME)
+        val list = currentProfile().getDependency().getVersionList(GameComponentType.GAME)
         list.refreshAsync().whenComplete(
             Schedulers.androidUIThread(),
             Task.FinalizedCallback { exception ->
@@ -720,7 +720,7 @@ class FclBridgeRepository(private val context: Context) {
         onComplete: (Boolean, String?) -> Unit
     ) {
         val cleanName = instanceName.trim().ifEmpty { gameVersion }
-        val task = currentProfile().dependency.gameBuilder()
+        val task = currentProfile().getDependency().gameBuilder()
             .name(cleanName)
             .gameVersion(gameVersion)
             .buildAsync()

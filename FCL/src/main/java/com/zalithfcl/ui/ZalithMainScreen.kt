@@ -320,7 +320,7 @@ fun ZalithMainScreen(
                 }
 
                 // Slide-in Task Drawer (mirrors Zalith2 TaskMenu backed by FCL DownloadManager)
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = isTaskDrawerOpen,
                     enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
                     exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
