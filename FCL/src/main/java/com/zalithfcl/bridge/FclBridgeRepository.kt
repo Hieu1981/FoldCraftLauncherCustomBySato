@@ -58,7 +58,6 @@ import com.tungsten.fclcore.task.TaskListener
 import com.tungsten.fclcore.util.Logging
 import com.tungsten.fclcore.util.io.NetworkUtils
 import com.tungsten.fclcore.util.platform.MemoryUtils
-import java.nio.charset.StandardCharsets
 import com.tungsten.fcllibrary.component.FCLActivity
 import com.tungsten.fcllibrary.component.theme.ThemeData
 import com.tungsten.fcllibrary.component.theme.ThemeEngine
@@ -1284,10 +1283,12 @@ class FclBridgeRepository(private val context: Context) {
         val downloadTask = FileDownloadTask(NetworkUtils.toURL(downloadUrl), cacheFile).apply {
             name = cleanName
         }
-        val fullTask = downloadTask.thenComposeAsync {
-            val modpack = ModpackHelper.readModpackManifest(cacheFile.toPath(), StandardCharsets.UTF_8)
-            ModpackHelper.getInstallTask(profile, cacheFile, cleanName, modpack)
-        }
+        val fullTask = downloadTask.thenComposeAsync(
+            com.tungsten.fclcore.util.function.ExceptionalSupplier<Task<*>, Exception> {
+                val modpack = ModpackHelper.readModpackManifest(cacheFile.toPath(), StandardCharsets.UTF_8)
+                ModpackHelper.getInstallTask(profile, cacheFile, cleanName, modpack)
+            }
+        )
 
         val executor = fullTask.executor()
         dialog.setExecutor(executor, true)
@@ -1309,6 +1310,103 @@ class FclBridgeRepository(private val context: Context) {
         })
         dialog.show()
         executor.start()
+    }
+
+    fun pickAndInstallLocalModpack(activity: FCLActivity, onNeedName: (File, String) -> Unit) {
+        activity.fileLauncher.launchSingleSelection(null, listOf(".mrpack", ".zip"), false) { files ->
+            val selected = files?.firstOrNull() ?: return@launchSingleSelection
+            runCatching {
+                val rawName = selected.fileName(activity).substringBeforeLast('.')
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    .ifBlank { "Modpack" }
+                val cacheDir = File(FCLPath.CACHE_DIR, "modpacks").apply { mkdirs() }
+                val cacheFile = File(cacheDir, selected.fileName(activity))
+                selected.copyTo(activity, cacheFile)
+                onNeedName(cacheFile, rawName)
+            }.onFailure { err ->
+                toast("Lỗi đọc tệp Modpack: ${err.message}")
+            }
+        }
+    }
+
+    fun installModpackFromLocalFile(activityContext: Context, modpackFile: File, instanceName: String) {
+        val cleanName = instanceName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").ifEmpty { "Modpack" }
+        val profile = currentProfile()
+        runCatching {
+            val task: Task<*> = try {
+                val modpack = ModpackHelper.readModpackManifest(modpackFile.toPath(), StandardCharsets.UTF_8)
+                ModpackHelper.getInstallTask(profile, modpackFile, cleanName, modpack)
+            } catch (_: com.tungsten.fcl.game.ManuallyCreatedModpackException) {
+                ModpackHelper.getInstallManuallyCreatedModpackTask(profile, modpackFile, cleanName, StandardCharsets.UTF_8)
+            }
+            val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
+            dialog.setTitle("Đang cài Modpack: $cleanName")
+            val executor = task.executor()
+            dialog.setExecutor(executor, true)
+            executor.addTaskListener(object : TaskListener() {
+                override fun onStop(success: Boolean, taskExecutor: TaskExecutor) {
+                    runCatching { if (modpackFile.exists()) modpackFile.delete() }
+                    Schedulers.androidUIThread().execute {
+                        if (success) {
+                            profile.selectedVersion = cleanName
+                            refreshVersionsAsync()
+                            refreshAll()
+                            toast("Đã cài xong Modpack: $cleanName")
+                        } else {
+                            toast(taskExecutor.exception?.message ?: "Cài Modpack thất bại")
+                        }
+                    }
+                }
+            })
+            dialog.show()
+            executor.start()
+        }.onFailure { err ->
+            runCatching { if (modpackFile.exists()) modpackFile.delete() }
+            toast("Không hỗ trợ định dạng Modpack này: ${err.message}")
+        }
+    }
+
+    // ---- Search & Download Source Preferences ----
+    fun getModrinthApiBaseUrl(): String {
+        val saved = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .getString("custom_modrinth_api_url", "")?.trim().orEmpty()
+        return saved.ifBlank { "https://api.modrinth.com/v2" }.trimEnd('/')
+    }
+
+    fun saveModrinthApiBaseUrl(url: String) {
+        val clean = url.trim().trimEnd('/')
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit()
+            .putString("custom_modrinth_api_url", clean)
+            .apply()
+        toast(if (clean.isBlank()) "Đã khôi phục nguồn Modrinth mặc định" else "Đã lưu nguồn Modrinth: $clean")
+    }
+
+    fun getEffectiveCurseApiKey(): String {
+        val saved = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .getString("custom_curse_api_key", "")?.trim().orEmpty()
+        if (saved.isNotBlank()) return saved
+        val builtIn = runCatching { context.getString(com.tungsten.fcl.R.string.curse_api_key) }.getOrDefault("")
+        return if (builtIn.equals("null", ignoreCase = true)) "" else builtIn.trim()
+    }
+
+    fun saveCustomCurseApiKey(key: String) {
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit()
+            .putString("custom_curse_api_key", key.trim())
+            .apply()
+        toast("Đã lưu CurseForge API Key")
+    }
+
+    fun getDefaultSearchPlatform(): String =
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .getString("default_search_platform", "modrinth") ?: "modrinth"
+
+    fun saveDefaultSearchPlatform(platform: String) {
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit()
+            .putString("default_search_platform", platform)
+            .apply()
     }
 
     fun showChangelog() {
