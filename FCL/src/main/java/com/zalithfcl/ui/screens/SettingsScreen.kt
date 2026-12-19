@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -223,13 +224,67 @@ fun SettingsScreen(
             when (selectedTab) {
                 SettingsTab.RENDERER -> {
                     SettingsSectionCard("Renderer đồ họa (FCL)") {
+                        val configurableRenderers = remember(renderers) {
+                            renderers.filter { repository.hasRendererConfig(it) }
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             renderers.forEach { r ->
+                                val configurable = configurableRenderers.any { it.id == r.id }
                                 FilterChip(
                                     selected = settings.rendererId == r.id,
                                     onClick = { onUpdateGlobalSetting { renderer = r.id } },
+                                    trailingIcon = if (configurable) {
+                                        {
+                                            Icon(
+                                                Icons.Rounded.Settings,
+                                                contentDescription = "Hỗ trợ tùy chỉnh",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
                                     label = { Text(r.name) }
                                 )
+                            }
+                        }
+                        if (configurableRenderers.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text(
+                                "Tùy chỉnh cài đặt Renderer hỗ trợ",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                configurableRenderers.forEach { r ->
+                                    FilledTonalButton(
+                                        onClick = { repository.openRendererConfigDialog(context, r) },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Cài đặt ${r.name}")
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { repository.openRendererAdvancedDialog(context) },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Nâng cao (SFPEW)")
+                            }
+                            OutlinedButton(
+                                onClick = { repository.refreshRenderers(context) },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Làm mới")
                             }
                         }
                     }
@@ -592,7 +647,7 @@ fun SettingsScreen(
                         )
                     }
 
-                    SettingsSectionCard("Bảng màu Zalith Launcher 2") {
+                    SettingsSectionCard("Bảng màu Fold Craft Launcher") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ColorThemeType.entries.forEach { theme ->
                                 val swatch = primaryDark.pick(theme)
@@ -871,6 +926,7 @@ fun SettingsScreen(
                             Text("Chưa cài plugin Renderer/Driver ngoài nào.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
                             plugins.forEach { p ->
+                                val configurable = p.enabled && repository.hasPluginConfig(p.packageName)
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -878,6 +934,11 @@ fun SettingsScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text("${p.label} (${p.versionName})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                         Text("${p.typesLabel} • ${p.packageName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (configurable) {
+                                        IconButton(onClick = { repository.openPluginConfigDialog(context, p.packageName, p.label) }) {
+                                            Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt ${p.label}", tint = MaterialTheme.colorScheme.primary)
+                                        }
                                     }
                                     Switch(checked = p.enabled, onCheckedChange = { onSetPluginEnabled(p.packageName, it) })
                                 }
@@ -887,10 +948,10 @@ fun SettingsScreen(
                 }
 
                 SettingsTab.ABOUT -> {
-                    SettingsSectionCard("Zalith Launcher 2 UI × FCL Core") {
+                    SettingsSectionCard("Fold Craft Launcher") {
                         InfoLine("Package Name (đang cài)", context.packageName)
                         InfoLine("Phiên bản", BuildConfig.VERSION_NAME)
-                        InfoLine("Kiến trúc", "100% Jetpack Compose UI (Zalith 2) + 100% Nhân FCL (JVMActivity / fclcore / fclauncher / control)")
+                        InfoLine("Kiến trúc", "Giao diện Zalith 2 (Jetpack Compose) + Nhân FCL")
                         InfoLine("Game chung (Zalith2 path)", FCLPath.SHARED_COMMON_DIR ?: "-")
                         InfoLine("Game riêng tư", FCLPath.PRIVATE_COMMON_DIR ?: "-")
                         InfoLine("Control Layouts", FCLPath.CONTROLLER_DIR ?: "-")

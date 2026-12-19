@@ -45,7 +45,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,14 +56,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mio.data.Renderer
+import com.tungsten.fclcore.util.platform.MemoryUtils
 import com.zalithfcl.bridge.AccountSummary
 import com.zalithfcl.bridge.RuntimeSettingsSnapshot
 import com.zalithfcl.bridge.VersionSummary
 import com.zalithfcl.ui.theme.ActionMenuSide
+import kotlinx.coroutines.delay
 
 private const val ContentWeight = 7f
 private const val ActionMenuWeight = 3f
@@ -93,7 +98,10 @@ fun HomeScreen(
     onOpenAccounts: () -> Unit,
     onOpenMultiplayer: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenControllerEditor: () -> Unit
+    onOpenControllerEditor: () -> Unit,
+    isRendererConfigurable: (Renderer) -> Boolean = { false },
+    onConfigureRenderer: (Renderer) -> Unit = {},
+    onOpenRendererAdvanced: () -> Unit = {}
 ) {
     var showRendererDialog by remember { mutableStateOf(false) }
 
@@ -160,6 +168,7 @@ fun HomeScreen(
                 ) {
                     renderers.forEach { renderer ->
                         val active = renderer.id == settings.rendererId
+                        val configurable = isRendererConfigurable(renderer)
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -172,7 +181,7 @@ fun HomeScreen(
                             else MaterialTheme.colorScheme.surfaceContainer
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.padding(start = 14.dp, end = if (configurable) 4.dp else 14.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -185,12 +194,26 @@ fun HomeScreen(
                                 Text(
                                     text = renderer.name,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                if (configurable) {
+                                    IconButton(onClick = { onConfigureRenderer(renderer) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = "Cài đặt ${renderer.name}",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
+            },
+            dismissButton = {
+                TextButton(onClick = onOpenRendererAdvanced) { Text("Nâng cao") }
             },
             confirmButton = {
                 TextButton(onClick = { showRendererDialog = false }) { Text("Đóng") }
@@ -419,7 +442,7 @@ private fun HomeGridContent(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(152.dp),
+                .height(138.dp),
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -440,14 +463,14 @@ private fun HomeGridContent(
             ) {
                 Column(
                     modifier = Modifier.align(Alignment.TopStart),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     ) {
                         Text(
-                            text = "Zalith 2 UI • FCL Core • $selectedProfileName",
+                            text = "FCL • Giao diện Zalith 2",
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
@@ -460,13 +483,6 @@ private fun HomeGridContent(
                         text = selectedVersion ?: "Chưa cài phiên bản Minecraft",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "com.movtery.zalithlauncher • Nhân FCL nguyên bản (100% FPS)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -489,7 +505,7 @@ private fun HomeGridContent(
             }
         }
 
-        // HomeGrid Telemetry Card
+        // HomeGrid Telemetry Card (Live device RAM used / available + selected version game dir)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -497,9 +513,23 @@ private fun HomeGridContent(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             )
         ) {
-            val ramRatio = if (settings.totalMemoryMb > 0) {
-                (settings.maxMemoryMb.toFloat() / settings.totalMemoryMb.toFloat()).coerceIn(0f, 1f)
-            } else 0.5f
+            val context = LocalContext.current
+            var usedMb by remember { mutableIntStateOf(runCatching { MemoryUtils.getUsedDeviceMemory(context) }.getOrDefault(0)) }
+            var freeMb by remember { mutableIntStateOf(runCatching { MemoryUtils.getFreeDeviceMemory(context) }.getOrDefault(settings.totalMemoryMb)) }
+            var totalMb by remember { mutableIntStateOf(runCatching { MemoryUtils.getTotalDeviceMemory(context) }.getOrDefault(settings.totalMemoryMb)) }
+
+            LaunchedEffect(Unit) {
+                while (true) {
+                    usedMb = runCatching { MemoryUtils.getUsedDeviceMemory(context) }.getOrDefault(usedMb)
+                    freeMb = runCatching { MemoryUtils.getFreeDeviceMemory(context) }.getOrDefault(freeMb)
+                    totalMb = runCatching { MemoryUtils.getTotalDeviceMemory(context) }.getOrDefault(totalMb)
+                    delay(2000L)
+                }
+            }
+
+            val ramRatio = if (totalMb > 0) {
+                (usedMb.toFloat() / totalMb.toFloat()).coerceIn(0f, 1f)
+            } else 0f
 
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -511,12 +541,12 @@ private fun HomeGridContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Bộ nhớ JVM",
+                        text = "RAM đã sử dụng / khả dụng",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "${settings.maxMemoryMb} / ${settings.totalMemoryMb} MB",
+                        text = "$usedMb / $freeMb MB",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -536,12 +566,12 @@ private fun HomeGridContent(
                         Icons.Rounded.Folder,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
                     )
                     Text(
                         text = dataRootPath,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

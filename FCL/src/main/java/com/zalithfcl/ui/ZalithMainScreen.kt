@@ -69,7 +69,7 @@ import com.zalithfcl.ui.screens.SettingsScreen
 import com.zalithfcl.ui.screens.VersionsScreen
 
 enum class ZalithRoute(val title: String) {
-    HOME("Zalith Launcher 2"),
+    HOME("Fold Craft Launcher"),
     VERSIONS("Quản lý phiên bản"),
     DOWNLOAD("Tải về"),
     ACCOUNTS("Quản lý tài khoản"),
@@ -274,16 +274,26 @@ fun ZalithMainScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 Crossfade(targetState = currentRoute, label = "main_screen_crossfade") { route ->
                     when (route) {
-                        ZalithRoute.HOME -> HomeScreen(
-                            dockedSide = uiPrefs.actionMenuSide,
-                            selectedProfileName = selectedProfileName,
-                            selectedVersion = selectedVersion,
-                            selectedAccount = selectedAccount,
-                            versions = versions,
-                            renderers = renderers,
-                            settings = settings,
-                            rendererLabel = rendererLabel,
-                            dataRootPath = repository.dataRootPath,
+                        ZalithRoute.HOME -> {
+                            val currentVer = selectedVersion
+                            val selectedVersionGameDir = remember(selectedProfileName, currentVer, versions, settings.isolateGameDir) {
+                                if (!currentVer.isNullOrBlank()) {
+                                    runCatching { repository.getRunDirForVersion(currentVer).absolutePath }
+                                        .getOrDefault(repository.dataRootPath)
+                                } else {
+                                    "Chưa chọn phiên bản"
+                                }
+                            }
+                            HomeScreen(
+                                dockedSide = uiPrefs.actionMenuSide,
+                                selectedProfileName = selectedProfileName,
+                                selectedVersion = selectedVersion,
+                                selectedAccount = selectedAccount,
+                                versions = versions,
+                                renderers = renderers,
+                                settings = settings,
+                                rendererLabel = rendererLabel,
+                                dataRootPath = selectedVersionGameDir,
                             onSelectVersion = { repository.selectVersion(it) },
                             onSelectRenderer = { id -> repository.updateGlobalSetting { renderer = id } },
                             onLaunch = { repository.launchSelectedGame(context) },
@@ -300,8 +310,12 @@ fun ZalithMainScreen(
                             onOpenAccounts = { navigateTo(ZalithRoute.ACCOUNTS) },
                             onOpenMultiplayer = { navigateTo(ZalithRoute.MULTIPLAYER) },
                             onOpenSettings = { navigateTo(ZalithRoute.SETTINGS) },
-                            onOpenControllerEditor = { repository.openControllerEditor(context) }
-                        )
+                            onOpenControllerEditor = { repository.openControllerEditor(context) },
+                            isRendererConfigurable = { repository.hasRendererConfig(it) },
+                            onConfigureRenderer = { repository.openRendererConfigDialog(context, it) },
+                            onOpenRendererAdvanced = { repository.openRendererAdvancedDialog(context) }
+                            )
+                        }
 
                         ZalithRoute.VERSIONS -> VersionsScreen(
                             repository = repository,

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -467,6 +468,17 @@ private fun VersionSettingsView(
                         )
                     }
                 }
+                val ovCtx = LocalContext.current
+                renderers.firstOrNull { it.id == rendererOverride && repository.hasRendererConfig(it) }?.let { r ->
+                    FilledTonalButton(
+                        onClick = { repository.openRendererConfigDialog(ovCtx, r) },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Cài đặt ${r.name}")
+                    }
+                }
             }
         }
 
@@ -477,6 +489,17 @@ private fun VersionSettingsView(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         renderers.forEach { r ->
                             FilterChip(selected = snapshot.rendererId == r.id, onClick = { update { renderer = r.id } }, label = { Text(r.name) })
+                        }
+                    }
+                    val verCtx = androidx.compose.ui.platform.LocalContext.current
+                    renderers.firstOrNull { it.id == snapshot.rendererId && repository.hasRendererConfig(it) }?.let { r ->
+                        FilledTonalButton(
+                            onClick = { repository.openRendererConfigDialog(verCtx, r) },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Cài đặt ${r.name}")
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

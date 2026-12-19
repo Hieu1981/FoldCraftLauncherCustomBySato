@@ -17,6 +17,9 @@ import com.mio.download.DownloadTaskInfo
 import com.mio.manager.RendererManager
 import com.mio.plugin.DriverPlugin
 import com.mio.plugin.PluginManager
+import com.mio.plugin.RendererPlugin
+import com.mio.ui.dialog.RendererAdvancedDialog
+import com.mio.ui.dialog.RendererEnvDialog
 import com.tungsten.fcl.activity.ControllerActivity
 import com.tungsten.fcl.activity.ShellActivity
 import com.tungsten.fcl.game.LauncherHelper
@@ -883,6 +886,76 @@ class FclBridgeRepository(private val context: Context) {
 
     fun openShellActivity(activityContext: Context) {
         activityContext.startActivity(Intent(activityContext, ShellActivity::class.java))
+    }
+
+    // ---- Renderer & Plugin Env Config (reuses FCL native RendererEnvDialog / RendererAdvancedDialog) ----
+    fun hasRendererConfig(renderer: Renderer): Boolean = runCatching {
+        RendererPlugin.hasBuiltinEnvConfig(renderer.id) || RendererPlugin.hasConfigurableEnvs(renderer.id)
+    }.getOrDefault(false)
+
+    fun hasPluginConfig(packageName: String): Boolean = runCatching {
+        RendererPlugin.hasConfigurableEnvs(packageName)
+    }.getOrDefault(false)
+
+    fun openRendererConfigDialog(activityContext: Context, renderer: Renderer) {
+        runCatching {
+            val isBuiltin = RendererPlugin.hasBuiltinEnvConfig(renderer.id)
+            val specs = if (isBuiltin) {
+                RendererPlugin.builtinEnvSpecs(activityContext, renderer.id)
+            } else {
+                RendererPlugin.getConfigurableEnvs(renderer.id)
+            }
+            if (specs.isEmpty()) {
+                toast("Renderer ${renderer.name} không có tùy chọn cài đặt riêng")
+                return
+            }
+            RendererEnvDialog(activityContext, renderer.name, specs) { values ->
+                if (isBuiltin) {
+                    RendererPlugin.updateBuiltinEnvConfigs(activityContext, renderer.id, values)
+                } else {
+                    RendererPlugin.updateEnvConfigs(activityContext, renderer.id, values)
+                    refreshAll()
+                }
+                toast("Đã lưu cài đặt ${renderer.name}")
+            }.show()
+        }.onFailure { err ->
+            toast("Không mở được cài đặt renderer: ${err.message}")
+        }
+    }
+
+    fun openPluginConfigDialog(activityContext: Context, packageName: String, title: String) {
+        runCatching {
+            val specs = RendererPlugin.getConfigurableEnvs(packageName)
+            if (specs.isEmpty()) {
+                toast("Plugin này không có tùy chọn cài đặt riêng")
+                return
+            }
+            RendererEnvDialog(activityContext, title, specs) { values ->
+                RendererPlugin.updateEnvConfigs(activityContext, packageName, values)
+                refreshAll()
+                toast("Đã lưu cài đặt $title")
+            }.show()
+        }.onFailure { err ->
+            toast("Không mở được cài đặt plugin: ${err.message}")
+        }
+    }
+
+    fun openRendererAdvancedDialog(activityContext: Context) {
+        runCatching {
+            RendererAdvancedDialog(activityContext).show()
+        }.onFailure { err ->
+            toast("Không mở được cài đặt nâng cao: ${err.message}")
+        }
+    }
+
+    fun refreshRenderers(activityContext: Context) {
+        runCatching {
+            RendererManager.refresh(activityContext)
+            refreshAll()
+            toast("Đã làm mới danh sách Renderer")
+        }.onFailure { err ->
+            toast("Lỗi làm mới Renderer: ${err.message}")
+        }
     }
 
     fun readLatestLog(): String = runCatching {
