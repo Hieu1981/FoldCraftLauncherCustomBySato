@@ -76,7 +76,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.movtery.zalithlauncher"
+        applicationId = "com.tungsten.fcl.moduibysato"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1353
@@ -102,12 +102,12 @@ android {
         }
         create("fordebug") {
             initWith(getByName("debug"))
-            applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("FCLDebugKey")
             // 与 FileProvider authority（${applicationId}.provider）保持一致（原 FCLLibrary 模块的 resValue）
-            resValue("string", "file_browser_provider", "com.movtery.zalithlauncher.debug.provider")
+            resValue("string", "file_browser_provider", "com.tungsten.fcl.moduibysato.provider")
         }
         configureEach {
+            resValue("string", "file_browser_provider", "com.tungsten.fcl.moduibysato.provider")
             resValue("string", "app_version", defaultConfig.versionName.toString())
             resValue("string", "curse_api_key", curseApiKey.toString())
             resValue("string", "oauth_api_key", oauthApiKey.toString())

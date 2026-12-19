@@ -952,7 +952,7 @@ fun SettingsScreen(
                         InfoLine("Package Name (đang cài)", context.packageName)
                         InfoLine("Phiên bản", BuildConfig.VERSION_NAME)
                         InfoLine("Kiến trúc", "Giao diện Zalith 2 (Jetpack Compose) + Nhân FCL")
-                        InfoLine("Game chung (Zalith2 path)", FCLPath.SHARED_COMMON_DIR ?: "-")
+                        InfoLine("Thư mục game chung", FCLPath.SHARED_COMMON_DIR ?: "-")
                         InfoLine("Game riêng tư", FCLPath.PRIVATE_COMMON_DIR ?: "-")
                         InfoLine("Control Layouts", FCLPath.CONTROLLER_DIR ?: "-")
                         InfoLine("Logs", FCLPath.LOG_DIR ?: "-")
