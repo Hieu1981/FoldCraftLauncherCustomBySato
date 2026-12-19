@@ -187,7 +187,8 @@ data class OAuthLoginState(
     val verificationUri: String? = null,
     val browserUrl: String? = null,
     val message: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val needsClientId: Boolean = false
 )
 
 /**
@@ -620,8 +621,34 @@ class FclBridgeRepository(private val context: Context) {
         toast("Đã xóa tài khoản: ${account.username}")
     }
 
+    fun saveCustomOAuthClientId(clientId: String) {
+        val clean = clientId.trim()
+        if (clean.isEmpty()) {
+            toast("Vui lòng nhập Microsoft Azure Client ID")
+            return
+        }
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit()
+            .putString("custom_oauth_client_id", clean)
+            .apply()
+        toast("Đã lưu Client ID, đang thử đăng nhập lại...")
+        startMicrosoftOAuthLogin()
+    }
+
     fun startMicrosoftOAuthLogin() {
         clearOAuthListeners()
+        com.tungsten.fclcore.auth.OAuth.IS_CANCELED = false
+
+        val clientId = Accounts.OAUTH_CALLBACK.clientId
+        if (clientId.isNullOrBlank() || clientId.equals("null", ignoreCase = true)) {
+            _oauthState.value = OAuthLoginState(
+                inProgress = false,
+                needsClientId = true,
+                error = "Bản build này chưa có OAUTH_API_KEY (Microsoft Azure Client ID).\nBạn có thể dán Client ID bên dưới để lưu trên máy, hoặc thêm GitHub Secret OAUTH_API_KEY rồi build lại."
+            )
+            return
+        }
+
         _oauthState.value = OAuthLoginState(inProgress = true, message = "Đang khởi tạo đăng nhập Microsoft...")
 
         val devConsumer = Consumer<OAuthServer.GrantDeviceCodeEvent> { event ->
@@ -661,9 +688,17 @@ class FclBridgeRepository(private val context: Context) {
                     _oauthState.value = OAuthLoginState(inProgress = false, message = "Đăng nhập thành công: ${account.username}")
                     toast("Đã thêm tài khoản Microsoft: ${account.username}")
                 } else {
+                    val errText = when (exception) {
+                        is com.tungsten.fclcore.auth.yggdrasil.RemoteAuthenticationException ->
+                            "${exception.remoteName}: ${exception.remoteMessage ?: exception.message}"
+                        else -> exception?.message ?: "Đăng nhập bị hủy hoặc thất bại"
+                    }
+                    val missingClient = errText.contains("invalid_client", ignoreCase = true) ||
+                        errText.contains("unauthorized_client", ignoreCase = true)
                     _oauthState.value = OAuthLoginState(
                         inProgress = false,
-                        error = exception?.message ?: "Đăng nhập bị hủy hoặc thất bại"
+                        needsClientId = missingClient,
+                        error = errText
                     )
                 }
             }
@@ -671,6 +706,7 @@ class FclBridgeRepository(private val context: Context) {
     }
 
     fun dismissOAuthState() {
+        com.tungsten.fclcore.auth.OAuth.IS_CANCELED = true
         clearOAuthListeners()
         _oauthState.value = OAuthLoginState()
     }

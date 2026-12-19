@@ -75,6 +75,7 @@ fun AccountsScreen(
     onRemoveAccount: (Account) -> Unit,
     onStartMicrosoftLogin: () -> Unit,
     onDismissOAuth: () -> Unit,
+    onSaveOAuthClientId: (String) -> Unit = {},
     onAddAuthlibServer: suspend (String) -> Boolean,
     onRemoveAuthlibServer: (AuthlibInjectorServer) -> Unit
 ) {
@@ -258,7 +259,8 @@ fun AccountsScreen(
         )
     }
 
-    if (oauthState.inProgress || oauthState.error != null) {
+    if (oauthState.inProgress || oauthState.error != null || oauthState.needsClientId) {
+        var clientIdDraft by remember(oauthState.needsClientId) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { if (!oauthState.inProgress) onDismissOAuth() },
             title = { Text("Đăng nhập Microsoft OAuth") },
@@ -266,6 +268,17 @@ fun AccountsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (oauthState.inProgress) CircularProgressIndicator()
                     Text(oauthState.error ?: oauthState.message.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    if (oauthState.needsClientId) {
+                        OutlinedTextField(
+                            value = clientIdDraft,
+                            onValueChange = { clientIdDraft = it },
+                            label = { Text("Microsoft Azure Client ID") },
+                            placeholder = { Text("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     oauthState.userCode?.let { code ->
                         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                             Row(
@@ -293,8 +306,20 @@ fun AccountsScreen(
                     }
                 }
             },
+            dismissButton = if (oauthState.needsClientId) {
+                {
+                    TextButton(onClick = onDismissOAuth) { Text("Đóng") }
+                }
+            } else null,
             confirmButton = {
-                TextButton(onClick = onDismissOAuth) { Text(if (oauthState.inProgress) "Hủy" else "Đóng") }
+                if (oauthState.needsClientId) {
+                    Button(
+                        enabled = clientIdDraft.isNotBlank(),
+                        onClick = { onSaveOAuthClientId(clientIdDraft) }
+                    ) { Text("Lưu & Đăng nhập") }
+                } else {
+                    TextButton(onClick = onDismissOAuth) { Text(if (oauthState.inProgress) "Hủy" else "Đóng") }
+                }
             }
         )
     }

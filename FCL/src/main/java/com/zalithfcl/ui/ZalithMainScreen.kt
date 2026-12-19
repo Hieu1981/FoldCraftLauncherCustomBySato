@@ -349,6 +349,7 @@ fun ZalithMainScreen(
                             onRemoveAccount = { repository.removeAccount(it) },
                             onStartMicrosoftLogin = { repository.startMicrosoftOAuthLogin() },
                             onDismissOAuth = { repository.dismissOAuthState() },
+                            onSaveOAuthClientId = { repository.saveCustomOAuthClientId(it) },
                             onAddAuthlibServer = { repository.addAuthlibServer(it) },
                             onRemoveAuthlibServer = { repository.removeAuthlibServer(it) }
                         )

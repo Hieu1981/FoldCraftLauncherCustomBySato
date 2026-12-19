@@ -167,7 +167,13 @@ public final class OAuthServer extends NanoHTTPD implements OAuth.Session {
 
         @Override
         public String getClientId() {
-            return FCLApp.getAppContext().getString(R.string.oauth_api_key);
+            String id = FCLApp.getAppContext().getString(R.string.oauth_api_key);
+            if (StringUtils.isBlank(id) || "null".equalsIgnoreCase(id.trim())) {
+                id = FCLApp.getAppContext()
+                        .getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE)
+                        .getString("custom_oauth_client_id", "");
+            }
+            return id != null ? id.trim() : "";
         }
 
         @Override
