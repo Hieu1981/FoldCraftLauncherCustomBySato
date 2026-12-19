@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +38,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tungsten.fcl.ui.BackgroundTaskDialogs
 import com.zalithfcl.bridge.FclBridgeRepository
 import com.zalithfcl.ui.screens.AccountsScreen
 import com.zalithfcl.ui.screens.DownloadScreen
@@ -136,6 +139,8 @@ fun ZalithMainScreen(
     val downloadSettings by repository.downloadSettings.collectAsStateWithLifecycle()
     val downloadTasks by repository.downloadTasks.collectAsStateWithLifecycle()
     val downloadProgress by repository.downloadProgress.collectAsStateWithLifecycle()
+    val hiddenTaskDialogs by BackgroundTaskDialogs.hidden.collectAsStateWithLifecycle()
+    val totalTaskCount = downloadTasks.size + hiddenTaskDialogs.size
 
     val rendererLabel = remember(renderers, settings.rendererId) {
         renderers.firstOrNull { it.id == settings.rendererId }?.name ?: settings.rendererId
@@ -189,6 +194,37 @@ fun ZalithMainScreen(
                     )
                 }
 
+                // Compact live pill when a TaskDialog download is hidden in the background
+                hiddenTaskDialogs.firstOrNull()?.let { active ->
+                    Surface(
+                        onClick = { BackgroundTaskDialogs.restore(active.dialog) },
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .widthIn(max = 160.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = active.speedText.ifBlank { active.title.ifBlank { "Đang tải..." } },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
                 // Right quick action buttons (mirrors Zalith2 TopBar)
                 IconButton(onClick = { navigateTo(ZalithRoute.DOWNLOAD) }) {
                     Icon(
@@ -214,8 +250,8 @@ fun ZalithMainScreen(
                 IconButton(onClick = { isTaskDrawerOpen = !isTaskDrawerOpen }) {
                     BadgedBox(
                         badge = {
-                            if (downloadTasks.isNotEmpty()) {
-                                Badge { Text("${downloadTasks.size}") }
+                            if (totalTaskCount > 0) {
+                                Badge { Text("$totalTaskCount") }
                             }
                         }
                     ) {
@@ -362,21 +398,65 @@ fun ZalithMainScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Tác vụ nền (${downloadTasks.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Tác vụ nền ($totalTaskCount)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 IconButton(onClick = { isTaskDrawerOpen = false }) {
                                     Icon(Icons.Rounded.Close, contentDescription = "Đóng")
                                 }
                             }
                             if (downloadProgress in 0f..1f) {
                                 LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
+                            } else if (hiddenTaskDialogs.isNotEmpty()) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
-                            if (downloadTasks.isEmpty()) {
+                            if (downloadTasks.isEmpty() && hiddenTaskDialogs.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text("Không có tác vụ đang chạy", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(downloadTasks, key = { it.id }) { info ->
+                                    items(hiddenTaskDialogs, key = { "dlg_${it.id}" }) { entry ->
+                                        Card(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    isTaskDrawerOpen = false
+                                                    BackgroundTaskDialogs.restore(entry.dialog)
+                                                },
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        entry.title.ifBlank { "Tiến trình đang chạy" },
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    val subtitle = buildString {
+                                                        append("Đang chạy nền")
+                                                        if (entry.speedText.isNotBlank()) {
+                                                            append(" • ")
+                                                            append(entry.speedText)
+                                                        }
+                                                        append(" • nhấn để mở")
+                                                    }
+                                                    Text(
+                                                        subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                                IconButton(onClick = { entry.dialog.cancelTask() }) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Hủy", modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    items(downloadTasks, key = { "dl_${it.id}" }) { info ->
                                         Card(
                                             modifier = Modifier
                                                 .fillMaxWidth()

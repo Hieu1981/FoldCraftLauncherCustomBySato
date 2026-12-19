@@ -107,6 +107,7 @@ class ZalithMainActivity : FCLActivity() {
     }
 
     override fun onDestroy() {
+        com.tungsten.fcl.ui.BackgroundTaskDialogs.clearForContext(this)
         LauncherHelper.onOpenModLoaderInstaller = null
         super.onDestroy()
     }

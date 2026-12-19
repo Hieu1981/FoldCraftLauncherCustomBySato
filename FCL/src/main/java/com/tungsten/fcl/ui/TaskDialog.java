@@ -5,6 +5,7 @@ import android.content.Context;
 import android.view.View;
 import android.widget.ListView;
 import android.widget.ScrollView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 
@@ -31,11 +32,15 @@ import java.util.function.Consumer;
 
 public class TaskDialog extends FCLDialog implements View.OnClickListener {
 
+    private final Context ownerContext;
     private FCLTextView titleView;
     private FCLTextView speedView;
+    private FCLButton hideButton;
     private FCLButton cancelButton;
     private ScrollView logScroll;
     private FCLTextView logView;
+    private String lastSpeedText = "";
+    private boolean hideEnabled = true;
 
     private final Map<Task<?>, ChangeListener<String>> messageListeners = new HashMap<>();
 
@@ -54,23 +59,30 @@ public class TaskDialog extends FCLDialog implements View.OnClickListener {
     @SuppressLint("DefaultLocale")
     public TaskDialog(@NonNull Context context, @NotNull TaskCancellationAction cancel) {
         super(context);
+        this.ownerContext = context;
         setContentView(R.layout.dialog_task);
         setCancelable(false);
 
         titleView = findViewById(R.id.title);
         taskListView = findViewById(R.id.list);
         speedView = findViewById(R.id.speed);
+        hideButton = findViewById(R.id.hide);
         cancelButton = findViewById(R.id.cancel);
         logScroll = findViewById(R.id.logScroll);
         logView = findViewById(R.id.logView);
 
         setCancel(cancel);
 
+        hideButton.setOnClickListener(this);
         cancelButton.setOnClickListener(this);
+        titleView.stringProperty().addListener((obs, oldValue, newValue) -> {
+            BackgroundTaskDialogs.updateTitle(this, newValue != null ? newValue : "");
+        });
 
         // 对话框关闭时解除所有外部持有（executor 的任务监听、任务消息监听、任务列表 View 树），
         // 避免任务完成后整棵 View 树随页面持有的 executor 泄漏
         setOnDismissListener(dialog -> {
+            BackgroundTaskDialogs.remove(this);
             messageListeners.forEach((task, listener) -> task.messageProperty().removeListener(listener));
             messageListeners.clear();
             if (executor != null) {
@@ -94,7 +106,10 @@ public class TaskDialog extends FCLDialog implements View.OnClickListener {
             double finalSpeed = speed;
             String finalUnit = unit;
             Schedulers.androidUIThread().execute(() -> {
-                speedView.setText(String.format("%.1f %s", finalSpeed, finalUnit));
+                String formatted = String.format("%.1f %s", finalSpeed, finalUnit);
+                lastSpeedText = formatted;
+                speedView.setText(formatted);
+                BackgroundTaskDialogs.updateSpeed(this, formatted);
             });
         };
         FileDownloadTask.speedEvent.channel(FileDownloadTask.SpeedEvent.class).registerWeak(speedEventHandler);
@@ -223,8 +238,30 @@ public class TaskDialog extends FCLDialog implements View.OnClickListener {
         return titleView.getText().toString();
     }
 
+    public Context getOwnerContext() {
+        return ownerContext;
+    }
+
+    public void setHideEnabled(boolean enabled) {
+        this.hideEnabled = enabled;
+        if (hideButton != null) {
+            hideButton.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    public void hideToBackground() {
+        if (!hideEnabled) return;
+        BackgroundTaskDialogs.hide(this, getTitle(), lastSpeedText);
+        Toast.makeText(
+                ownerContext,
+                "Đã ẩn tiến trình — nhấn mục Tác vụ ở thanh trên để mở lại",
+                Toast.LENGTH_SHORT
+        ).show();
+    }
+
     public void setTitle(String currentState) {
         titleView.setString(currentState);
+        BackgroundTaskDialogs.updateTitle(this, currentState != null ? currentState : "");
     }
 
     public void setCancel(TaskCancellationAction onCancel) {
@@ -233,12 +270,32 @@ public class TaskDialog extends FCLDialog implements View.OnClickListener {
         cancelButton.setEnabled(onCancel != null);
     }
 
+    public void cancelTask() {
+        Optional.ofNullable(executor).ifPresent(TaskExecutor::cancel);
+        if (onCancel != null) {
+            onCancel.getCancellationAction().accept(this);
+        }
+        dismiss();
+    }
+
+    @Override
+    public void show() {
+        BackgroundTaskDialogs.remove(this);
+        super.show();
+    }
+
+    @Override
+    public void dismiss() {
+        BackgroundTaskDialogs.remove(this);
+        super.dismiss();
+    }
+
     @Override
     public void onClick(View view) {
-        if (view == cancelButton) {
-            Optional.ofNullable(executor).ifPresent(TaskExecutor::cancel);
-            onCancel.getCancellationAction().accept(this);
-            dismiss();
+        if (view == hideButton) {
+            hideToBackground();
+        } else if (view == cancelButton) {
+            cancelTask();
         }
     }
 }
