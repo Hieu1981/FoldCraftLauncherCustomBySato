@@ -359,7 +359,11 @@ fun VersionsScreen(
                         val act = context as? FCLActivity
                         if (act != null) {
                             IconButton(onClick = {
-                                repository.pickDirectory(act) { picked -> newProfileDir = picked }
+                                repository.pickDirectory(act) { picked ->
+                                    newProfileDir = if (picked.startsWith("file://")) {
+                                        android.net.Uri.parse(picked).path ?: picked
+                                    } else picked
+                                }
                             }) {
                                 Icon(Icons.Rounded.Folder, contentDescription = "Chọn thư mục")
                             }

@@ -82,15 +82,31 @@ private val ZalithShapes = Shapes(
 fun ZalithFclTheme(
     colorTheme: ColorThemeType = ColorThemeType.GLACIER,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    hasCustomBackground: Boolean = false,
+    cardOpacity: Float = 1f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val colorScheme = when {
+    val baseScheme = when {
         colorTheme == ColorThemeType.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         darkTheme -> buildDarkScheme(colorTheme)
         else -> buildLightScheme(colorTheme)
+    }
+
+    val colorScheme = if (hasCustomBackground) {
+        val alpha = cardOpacity.coerceIn(0.15f, 1f)
+        baseScheme.copy(
+            background = baseScheme.background.copy(alpha = 0f),
+            surfaceContainerLowest = baseScheme.surfaceContainerLowest.copy(alpha = alpha),
+            surfaceContainerLow = baseScheme.surfaceContainerLow.copy(alpha = alpha),
+            surfaceContainer = baseScheme.surfaceContainer.copy(alpha = alpha),
+            surfaceContainerHigh = baseScheme.surfaceContainerHigh.copy(alpha = alpha),
+            surfaceContainerHighest = baseScheme.surfaceContainerHighest.copy(alpha = alpha)
+        )
+    } else {
+        baseScheme
     }
 
     MaterialTheme(

@@ -67,6 +67,9 @@ class ZalithMainActivity : FCLActivity() {
         setContent {
             val prefs by repository.uiPrefs.collectAsStateWithLifecycle()
             val darkTheme = if (prefs.followSystemTheme) isSystemInDarkTheme() else prefs.darkTheme
+            val hasCustomBg = androidx.compose.runtime.remember(darkTheme, prefs.bgVersion) {
+                repository.hasAnyBackground(darkTheme)
+            }
 
             LaunchedEffect(prefs.ignoreCutout) {
                 repository.applyCutoutFullscreen(this@ZalithMainActivity, prefs.ignoreCutout)
@@ -74,10 +77,13 @@ class ZalithMainActivity : FCLActivity() {
 
             ZalithFclTheme(
                 colorTheme = prefs.colorTheme,
-                darkTheme = darkTheme
+                darkTheme = darkTheme,
+                hasCustomBackground = hasCustomBg,
+                cardOpacity = prefs.cardOpacity / 100f
             ) {
                 ZalithMainScreen(
                     repository = repository,
+                    darkTheme = darkTheme,
                     requestedRoute = requestedRoute.value,
                     onClearRequestedRoute = { requestedRoute.value = null }
                 )

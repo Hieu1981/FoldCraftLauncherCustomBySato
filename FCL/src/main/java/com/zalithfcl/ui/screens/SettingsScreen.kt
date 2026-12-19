@@ -22,12 +22,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Gamepad
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mouse
@@ -36,7 +40,9 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VideogameAsset
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,6 +60,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -160,6 +167,13 @@ fun SettingsScreen(
     var vulkanCheckResult by remember { mutableStateOf<String?>(null) }
     var checkingVulkan by remember { mutableStateOf(false) }
     var hasCursor by remember { mutableStateOf(repository.hasCustomCursor()) }
+    val hasLightBg = remember(uiPrefs.bgVersion) { repository.hasLightBackground() }
+    val hasDarkBg = remember(uiPrefs.bgVersion) { repository.hasDarkBackground() }
+    val hasVideoBg = remember(uiPrefs.bgVersion) { repository.hasVideoBackground() }
+    var showAddProfileDialog by remember { mutableStateOf(false) }
+    var editProfileTarget by remember { mutableStateOf<ProfileSummary?>(null) }
+    var profileNameDraft by remember { mutableStateOf("") }
+    var profilePathDraft by remember { mutableStateOf("") }
 
     Row(modifier = Modifier.fillMaxSize()) {
         // Fixed-width Zalith2 NavigationRail (prevents HorizontalDivider from stretching rail to 50%)
@@ -460,6 +474,124 @@ fun SettingsScreen(
                 }
 
                 SettingsTab.LAUNCHER -> {
+                    SettingsSectionCard("Hình nền, Video nền & Độ mờ") {
+                        val act = context as? FCLActivity
+                        Text(
+                            "Ưu tiên phát video nền nếu có; nếu không sẽ dùng ảnh nền theo chế độ Sáng/Tối. Video tự tạm dừng khi vào game.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        // Light Background
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                if (hasLightBg) "Ảnh nền sáng: Đã đặt" else "Ảnh nền sáng: Mặc định",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (act != null) {
+                                FilledTonalButton(
+                                    onClick = { repository.pickBackgroundImage(act, isDark = false) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Chọn") }
+                            }
+                            if (hasLightBg) {
+                                OutlinedButton(
+                                    onClick = { repository.clearBackgroundImage(isDark = false) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Xóa") }
+                            }
+                        }
+                        // Dark Background
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                            Text(
+                                if (hasDarkBg) "Ảnh nền tối: Đã đặt" else "Ảnh nền tối: Mặc định",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (act != null) {
+                                FilledTonalButton(
+                                    onClick = { repository.pickBackgroundImage(act, isDark = true) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Chọn") }
+                            }
+                            if (hasDarkBg) {
+                                OutlinedButton(
+                                    onClick = { repository.clearBackgroundImage(isDark = true) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Xóa") }
+                            }
+                        }
+                        // Video Live Background
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                            Text(
+                                if (hasVideoBg) "Video nền (mp4/mkv/webm): Đã đặt" else "Video nền: Chưa đặt",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (act != null) {
+                                FilledTonalButton(
+                                    onClick = { repository.pickBackgroundVideo(act) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Chọn") }
+                            }
+                            if (hasVideoBg) {
+                                OutlinedButton(
+                                    onClick = { repository.clearBackgroundVideo() },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Xóa") }
+                            }
+                        }
+                        HorizontalDivider()
+                        if (hasVideoBg) {
+                            Text("Âm lượng video nền: ${uiPrefs.videoBackgroundVolume}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Slider(
+                                value = uiPrefs.videoBackgroundVolume.toFloat().coerceIn(0f, 100f),
+                                onValueChange = { v -> onUpdateUiPrefs { it.copy(videoBackgroundVolume = v.roundToInt()) } },
+                                valueRange = 0f..100f
+                            )
+                        }
+                        Text("Độ mờ lớp phủ nền (Opacity): ${uiPrefs.backgroundOpacity}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = uiPrefs.backgroundOpacity.toFloat().coerceIn(0f, 100f),
+                            onValueChange = { v -> onUpdateUiPrefs { it.copy(backgroundOpacity = v.roundToInt()) } },
+                            valueRange = 0f..100f
+                        )
+                        Text("Độ mờ nhòe ảnh/video nền (Blur): ${uiPrefs.backgroundBlur} dp", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = uiPrefs.backgroundBlur.toFloat().coerceIn(0f, 25f),
+                            onValueChange = { v -> onUpdateUiPrefs { it.copy(backgroundBlur = v.roundToInt()) } },
+                            valueRange = 0f..25f
+                        )
+                        Text("Độ đậm thẻ giao diện (Card Alpha): ${uiPrefs.cardOpacity}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = uiPrefs.cardOpacity.toFloat().coerceIn(20f, 100f),
+                            onValueChange = { v -> onUpdateUiPrefs { it.copy(cardOpacity = v.roundToInt()) } },
+                            valueRange = 20f..100f
+                        )
+                        Text("Tốc độ hiệu ứng FCL: ${uiPrefs.animationSpeed}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = uiPrefs.animationSpeed.toFloat().coerceIn(0f, 10f),
+                            onValueChange = { v -> onUpdateUiPrefs { it.copy(animationSpeed = v.roundToInt()) } },
+                            valueRange = 0f..10f,
+                            steps = 9
+                        )
+                    }
+
                     SettingsSectionCard("Bảng màu Zalith Launcher 2") {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ColorThemeType.entries.forEach { theme ->
@@ -599,7 +731,12 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSectionCard("Thư mục game (Profiles)") {
+                    SettingsSectionCard("Đường dẫn thư mục game tùy chỉnh (Profiles)") {
+                        Text(
+                            "Bạn có thể thêm, sửa hoặc chọn bất kỳ thư mục .minecraft nào trên bộ nhớ máy (kể cả thư mục Zalith2 hoặc FCL cũ).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         profiles.forEach { p ->
                             Row(
                                 modifier = Modifier
@@ -607,14 +744,49 @@ fun SettingsScreen(
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable { onSelectProfile(p) }
                                     .padding(vertical = 8.dp, horizontal = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                Icon(
+                                    Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    tint = if (p.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(p.name, style = MaterialTheme.typography.titleSmall, fontWeight = if (p.isSelected) FontWeight.Bold else FontWeight.Normal)
-                                    Text(p.gameDir, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (p.isSelected) "${p.name} (Đang dùng)" else p.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = if (p.isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (p.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(p.gameDir, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                                if (p.isSelected) Text("Đang dùng", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                IconButton(onClick = {
+                                    editProfileTarget = p
+                                    profileNameDraft = p.name
+                                    profilePathDraft = p.gameDir
+                                }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Sửa đường dẫn", modifier = Modifier.size(18.dp))
+                                }
+                                if (profiles.size > 1) {
+                                    IconButton(onClick = { repository.removeProfile(p.raw) }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Xóa Profile", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    }
+                                }
                             }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                profileNameDraft = ""
+                                profilePathDraft = "/storage/emulated/0/"
+                                showAddProfileDialog = true
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(" Thêm thư mục game tùy chỉnh")
                         }
                     }
                 }
@@ -729,6 +901,81 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showAddProfileDialog || editProfileTarget != null) {
+        val editing = editProfileTarget
+        val act = context as? FCLActivity
+        AlertDialog(
+            onDismissRequest = {
+                showAddProfileDialog = false
+                editProfileTarget = null
+            },
+            title = { Text(if (editing != null) "Sửa thư mục game" else "Thêm thư mục game tùy chỉnh") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = profileNameDraft,
+                        onValueChange = { profileNameDraft = it },
+                        label = { Text("Tên Profile") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = profilePathDraft,
+                            onValueChange = { profilePathDraft = it },
+                            label = { Text("Đường dẫn .minecraft") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        if (act != null) {
+                            IconButton(onClick = {
+                                repository.pickDirectory(act) { picked ->
+                                    profilePathDraft = if (picked.startsWith("file://")) {
+                                        android.net.Uri.parse(picked).path ?: picked
+                                    } else picked
+                                }
+                            }) {
+                                Icon(Icons.Rounded.Folder, contentDescription = "Chọn thư mục")
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { profilePathDraft = FCLPath.SHARED_COMMON_DIR ?: profilePathDraft }) {
+                            Text("Zalith2 chung")
+                        }
+                        TextButton(onClick = { profilePathDraft = "/storage/emulated/0/FCL/.minecraft" }) {
+                            Text("FCL cũ")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val ok = if (editing != null) {
+                        repository.updateProfile(editing.raw, profileNameDraft, profilePathDraft)
+                    } else {
+                        repository.addProfile(profileNameDraft, profilePathDraft)
+                    }
+                    if (ok) {
+                        showAddProfileDialog = false
+                        editProfileTarget = null
+                    }
+                }) { Text(if (editing != null) "Lưu" else "Thêm") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showAddProfileDialog = false
+                    editProfileTarget = null
+                }) { Text("Hủy") }
+            }
+        )
     }
 }
 

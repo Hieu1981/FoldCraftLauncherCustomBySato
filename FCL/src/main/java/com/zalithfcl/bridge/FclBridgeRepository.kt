@@ -85,7 +85,12 @@ data class UiPreferences(
     val vibrationDuration: Int = 30,
     val closeSkinModel: Boolean = false,
     val uiScale: Int = 100,
-    val languageIndex: Int = 0
+    val languageIndex: Int = 0,
+    val backgroundBlur: Int = 0,
+    val cardOpacity: Int = 88,
+    val videoBackgroundVolume: Int = 100,
+    val animationSpeed: Int = 5,
+    val bgVersion: Int = 0
 )
 
 data class AccountSummary(
@@ -260,6 +265,7 @@ class FclBridgeRepository(private val context: Context) {
         val sideName = prefs.getString("action_menu_side", ActionMenuSide.RIGHT.name)
         val side = ActionMenuSide.entries.find { it.name == sideName } ?: ActionMenuSide.RIGHT
         val closeSkin = runCatching { ThemeEngine.getInstance().getTheme().closeSkinModel }.getOrDefault(false)
+        val animSpeed = runCatching { ThemeEngine.getInstance().getTheme().animationSpeed }.getOrDefault(5)
         val scale = runCatching { UiScale.getScale(context) }.getOrDefault(100)
         val lang = runCatching { LocaleUtils.getLanguage(context) }.getOrDefault(0)
         return UiPreferences(
@@ -267,7 +273,7 @@ class FclBridgeRepository(private val context: Context) {
             darkTheme = prefs.getBoolean("dark_theme", true),
             followSystemTheme = prefs.getBoolean("follow_system_theme", true),
             actionMenuSide = side,
-            backgroundOpacity = prefs.getInt("background_opacity", 92),
+            backgroundOpacity = prefs.getInt("background_opacity", 55),
             autoExitLauncher = launcherPrefs.getBoolean("autoExitLauncher", false),
             ignoreCutout = prefs.getBoolean("ignore_cutout", true),
             padForCutout = prefs.getBoolean("pad_for_cutout", false),
@@ -276,7 +282,11 @@ class FclBridgeRepository(private val context: Context) {
             vibrationDuration = launcherPrefs.getInt("vibrationDuration", 30),
             closeSkinModel = closeSkin,
             uiScale = scale,
-            languageIndex = lang
+            languageIndex = lang,
+            backgroundBlur = prefs.getInt("background_blur", 0),
+            cardOpacity = prefs.getInt("card_opacity", 82),
+            videoBackgroundVolume = launcherPrefs.getInt("videoBackgroundVolume", 100),
+            animationSpeed = animSpeed
         )
     }
 
@@ -292,16 +302,31 @@ class FclBridgeRepository(private val context: Context) {
             .putInt("background_opacity", updated.backgroundOpacity)
             .putBoolean("ignore_cutout", updated.ignoreCutout)
             .putBoolean("pad_for_cutout", updated.padForCutout)
+            .putInt("background_blur", updated.backgroundBlur)
+            .putInt("card_opacity", updated.cardOpacity)
             .apply()
         launcherPrefs.edit()
             .putBoolean("autoExitLauncher", updated.autoExitLauncher)
             .putBoolean("disableFullscreenInput", updated.disableFullscreenInput)
             .putBoolean("allowScreenshots", updated.allowScreenshots)
             .putInt("vibrationDuration", updated.vibrationDuration)
+            .putInt("videoBackgroundVolume", updated.videoBackgroundVolume)
             .apply()
         if (updated.closeSkinModel != previous.closeSkinModel) {
             runCatching {
                 ThemeEngine.getInstance().setCloseSkinModel(updated.closeSkinModel)
+                ThemeData.saveTheme(context, ThemeEngine.getInstance().getTheme())
+            }
+        }
+        if (updated.animationSpeed != previous.animationSpeed) {
+            runCatching {
+                ThemeEngine.getInstance().setAnimationSpeed(updated.animationSpeed)
+                ThemeData.saveTheme(context, ThemeEngine.getInstance().getTheme())
+            }
+        }
+        if (updated.cardOpacity != previous.cardOpacity) {
+            runCatching {
+                ThemeEngine.getInstance().applyColorAlpha(Math.round(updated.cardOpacity * 2.55f))
                 ThemeData.saveTheme(context, ThemeEngine.getInstance().getTheme())
             }
         }
@@ -948,6 +973,85 @@ class FclBridgeRepository(private val context: Context) {
                 if (err != null) toast("Không tải được changelog: ${err.message}")
             }
         ).start()
+    }
+
+    // ---- Custom Background Image & Video (Live Background) ----
+    fun hasLightBackground(): Boolean = File(FCLPath.LT_BACKGROUND_PATH).exists()
+    fun hasDarkBackground(): Boolean = File(FCLPath.DK_BACKGROUND_PATH).exists()
+    fun hasVideoBackground(): Boolean = File(FCLPath.LIVE_BACKGROUND_PATH).exists()
+    fun hasAnyBackground(darkTheme: Boolean): Boolean =
+        hasVideoBackground() || (if (darkTheme) hasDarkBackground() else hasLightBackground())
+
+    fun pickBackgroundImage(activity: FCLActivity, isDark: Boolean) {
+        activity.fileLauncher.launchSingleSelection(null, listOf(".png", ".jpg", ".jpeg", ".webp"), false) { files ->
+            val selected = files?.firstOrNull() ?: return@launchSingleSelection
+            runCatching {
+                val dest = File(if (isDark) FCLPath.DK_BACKGROUND_PATH else FCLPath.LT_BACKGROUND_PATH)
+                dest.parentFile?.mkdirs()
+                selected.copyTo(activity, dest)
+                updateUiPrefs { it.copy(bgVersion = it.bgVersion + 1) }
+                toast(if (isDark) "Đã đổi ảnh nền tối" else "Đã đổi ảnh nền sáng")
+            }.onFailure {
+                toast("Lỗi chọn ảnh nền: ${it.message}")
+            }
+        }
+    }
+
+    fun clearBackgroundImage(isDark: Boolean) {
+        runCatching {
+            val dest = File(if (isDark) FCLPath.DK_BACKGROUND_PATH else FCLPath.LT_BACKGROUND_PATH)
+            if (dest.exists()) dest.delete()
+            updateUiPrefs { it.copy(bgVersion = it.bgVersion + 1) }
+            toast(if (isDark) "Đã xóa ảnh nền tối" else "Đã xóa ảnh nền sáng")
+        }
+    }
+
+    fun pickBackgroundVideo(activity: FCLActivity) {
+        activity.fileLauncher.launchSingleSelection(null, listOf(".mp4", ".mkv", ".webm"), false) { files ->
+            val selected = files?.firstOrNull() ?: return@launchSingleSelection
+            runCatching {
+                val dest = File(FCLPath.LIVE_BACKGROUND_PATH)
+                dest.parentFile?.mkdirs()
+                selected.copyTo(activity, dest)
+                updateUiPrefs { it.copy(bgVersion = it.bgVersion + 1) }
+                toast("Đã đặt video nền launcher!")
+            }.onFailure {
+                toast("Lỗi chọn video nền: ${it.message}")
+            }
+        }
+    }
+
+    fun clearBackgroundVideo() {
+        runCatching {
+            val dest = File(FCLPath.LIVE_BACKGROUND_PATH)
+            if (dest.exists()) dest.delete()
+            updateUiPrefs { it.copy(bgVersion = it.bgVersion + 1) }
+            toast("Đã xóa video nền launcher")
+        }
+    }
+
+    fun updateProfile(profile: Profile, newName: String, newDirPath: String): Boolean {
+        val cleanName = newName.trim()
+        val cleanPath = newDirPath.trim()
+        if (cleanName.isEmpty() || cleanPath.isEmpty()) {
+            toast("Vui lòng nhập đủ tên và đường dẫn thư mục game")
+            return false
+        }
+        val dir = File(cleanPath)
+        if (!dir.exists() && !dir.mkdirs()) {
+            toast("Không thể tạo thư mục: $cleanPath")
+            return false
+        }
+        return runCatching {
+            profile.name = cleanName
+            profile.gameDir = dir
+            refreshAll()
+            toast("Đã cập nhật Profile: $cleanName")
+            true
+        }.getOrElse {
+            toast("Lỗi cập nhật Profile: ${it.message}")
+            false
+        }
     }
 
     private fun toast(message: String) {

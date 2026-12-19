@@ -86,6 +86,7 @@ enum class ZalithRoute(val title: String) {
 @Composable
 fun ZalithMainScreen(
     repository: FclBridgeRepository,
+    darkTheme: Boolean = true,
     requestedRoute: ZalithRoute? = null,
     onClearRequestedRoute: () -> Unit = {}
 ) {
@@ -142,14 +143,23 @@ fun ZalithMainScreen(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        color = androidx.compose.ui.graphics.Color.Transparent
     ) {
-        val rootModifier = if (uiPrefs.padForCutout) {
-            Modifier.fillMaxSize().displayCutoutPadding()
-        } else {
-            Modifier.fillMaxSize()
-        }
-        Column(modifier = rootModifier) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LauncherBackgroundLayer(
+                darkTheme = darkTheme,
+                bgVersion = uiPrefs.bgVersion,
+                blurDp = uiPrefs.backgroundBlur,
+                overlayOpacity = uiPrefs.backgroundOpacity,
+                videoVolume = uiPrefs.videoBackgroundVolume
+            )
+
+            val rootModifier = if (uiPrefs.padForCutout) {
+                Modifier.fillMaxSize().displayCutoutPadding()
+            } else {
+                Modifier.fillMaxSize()
+            }
+            Column(modifier = rootModifier) {
             // Signature Zalith Launcher 2 TopBar (44dp)
             Row(
                 modifier = Modifier
@@ -394,6 +404,7 @@ fun ZalithMainScreen(
                     }
                 }
             }
+        }
         }
     }
 }
