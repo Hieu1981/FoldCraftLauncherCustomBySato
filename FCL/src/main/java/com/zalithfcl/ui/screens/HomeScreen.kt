@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Memory
@@ -31,6 +35,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,39 +50,52 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zalithfcl.bridge.AccountSummary
 import com.zalithfcl.bridge.RuntimeSettingsSnapshot
+import com.zalithfcl.bridge.VersionSummary
 
+/**
+ * Zalith Launcher 2-inspired HomeGrid dashboard layout:
+ * Left scrollable Bento grid (Hero card, pinned version cards, RAM/Renderer stats, quick tiles)
+ * + Right signature launch panel (Account, Selected Version, CHƠI NGAY).
+ */
 @Composable
 fun HomeScreen(
     selectedVersion: String?,
     selectedAccount: AccountSummary?,
+    versions: List<VersionSummary>,
     settings: RuntimeSettingsSnapshot,
     rendererLabel: String,
-    versionsCount: Int,
     dataRootPath: String,
+    onSelectVersion: (String) -> Unit,
     onLaunch: () -> Unit,
+    onLaunchVersion: (String) -> Unit,
     onOpenVersions: () -> Unit,
+    onOpenDownload: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenClassicTools: () -> Unit,
     onOpenControllerEditor: () -> Unit
 ) {
+    val pinnedVersions = versions.take(4)
+
     Row(
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Left Hero Dashboard (Zalith2 HomeGrid feel)
+        // Left Scrollable Zalith2 HomeGrid
         Column(
             modifier = Modifier
                 .weight(1.45f)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Hero Card
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1.1f),
+                    .height(168.dp),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -89,12 +107,12 @@ fun HomeScreen(
                         .background(
                             Brush.linearGradient(
                                 colors = listOf(
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f),
                                     MaterialTheme.colorScheme.surfaceContainerLow
                                 )
                             )
                         )
-                        .padding(20.dp)
+                        .padding(18.dp)
                 ) {
                     Column(
                         modifier = Modifier.align(Alignment.TopStart),
@@ -112,17 +130,15 @@ fun HomeScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = selectedVersion ?: "Chưa có phiên bản",
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Package: com.movtery.zalithlauncher • Engine: FCL JVMActivity",
+                            text = "com.movtery.zalithlauncher • Engine: FCL JVMActivity",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -134,51 +150,133 @@ fun HomeScreen(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        StatusChip(Icons.Rounded.Speed, rendererLabel, Modifier.weight(1f))
                         StatusChip(
-                            icon = Icons.Rounded.Speed,
-                            label = rendererLabel,
-                            modifier = Modifier.weight(1f)
+                            Icons.Rounded.Memory,
+                            if (settings.autoMemory) "RAM Auto" else "${settings.maxMemoryMb} MB",
+                            Modifier.weight(1f)
                         )
-                        StatusChip(
-                            icon = Icons.Rounded.Memory,
-                            label = if (settings.autoMemory) "RAM Tự động" else "${settings.maxMemoryMb} MB",
-                            modifier = Modifier.weight(1f)
+                        StatusChip(Icons.Rounded.Layers, "${versions.size} bản", Modifier.weight(0.8f))
+                    }
+                }
+            }
+
+            // HomeGrid: Memory & Engine Telemetry Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                )
+            ) {
+                val ramRatio = if (settings.totalMemoryMb > 0) {
+                    (settings.maxMemoryMb.toFloat() / settings.totalMemoryMb.toFloat()).coerceIn(0f, 1f)
+                } else 0.5f
+
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Phân bổ bộ nhớ JVM",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        StatusChip(
-                            icon = Icons.Rounded.Layers,
-                            label = "$versionsCount bản",
-                            modifier = Modifier.weight(0.8f)
+                        Text(
+                            text = "${settings.maxMemoryMb} / ${settings.totalMemoryMb} MB",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { ramRatio },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.Folder,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = dataRootPath,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            // Quick Actions Row
+            // HomeGrid: Pinned Version Cards (2-column Zalith2 style)
+            if (pinnedVersions.isNotEmpty()) {
+                Text(
+                    text = "Khởi chạy nhanh",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                pinnedVersions.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowItems.forEach { ver ->
+                            VersionHomeCard(
+                                version = ver,
+                                onSelect = { onSelectVersion(ver.id) },
+                                onPlay = { onLaunchVersion(ver.id) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            // HomeGrid: Quick Action Tiles
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(0.55f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .height(92.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 QuickTile(
-                    title = "Tải Game / Mod",
-                    subtitle = "Mở trình tải FCL",
+                    title = "Tải Mod / Game",
+                    subtitle = "Modrinth & FCL",
                     icon = Icons.Rounded.Download,
-                    onClick = onOpenClassicTools,
+                    onClick = onOpenDownload,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 QuickTile(
                     title = "Nút bấm ảo",
-                    subtitle = "Layout FCL mượt",
+                    subtitle = "Layout FCL gốc",
                     icon = Icons.Rounded.Gamepad,
                     onClick = onOpenControllerEditor,
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 QuickTile(
                     title = "Cài đặt",
-                    subtitle = "Renderer, Java, Theme",
+                    subtitle = "Engine & Theme",
                     icon = Icons.Rounded.Tune,
                     onClick = onOpenSettings,
                     modifier = Modifier.weight(1f).fillMaxHeight()
@@ -186,14 +284,13 @@ fun HomeScreen(
             }
         }
 
-        // Right Action Panel (Zalith2 signature Account + Version + Launch card)
+        // Right Action Panel (Account + Selected Version + Play Button)
         Column(
             modifier = Modifier
                 .weight(0.85f)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Account Card
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -241,7 +338,6 @@ fun HomeScreen(
                 }
             }
 
-            // Selected Version Card
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -270,7 +366,7 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Java: ${settings.javaName}",
+                        text = "Java: ${settings.javaName} • ${if (settings.isolateGameDir) "Cách ly" else "Chung"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -279,17 +375,6 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Launch Path Info Pill
-            Text(
-                text = dataRootPath,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-
-            // Signature Big Launch Button
             Button(
                 onClick = onLaunch,
                 modifier = Modifier
@@ -320,7 +405,72 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("Mở giao diện FCL gốc (Tải / Mod / Backup)")
+                Text("Mở giao diện FCL gốc")
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionHomeCard(
+    version: VersionSummary,
+    onSelect: () -> Unit,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.clickable(onClick = onSelect),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (version.isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (version.isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.Layers,
+                contentDescription = null,
+                tint = if (version.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = version.id,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "MC ${version.gameVersion}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    .clickable(onClick = onPlay),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Chơi",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
@@ -368,7 +518,7 @@ private fun QuickTile(
 ) {
     Card(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         )
@@ -376,14 +526,14 @@ private fun QuickTile(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp),
+                .padding(12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(22.dp)
             )
             Column {
                 Text(

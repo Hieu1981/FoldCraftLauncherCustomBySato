@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Settings
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zalithfcl.bridge.FclBridgeRepository
 import com.zalithfcl.ui.screens.AccountsScreen
+import com.zalithfcl.ui.screens.DownloadScreen
 import com.zalithfcl.ui.screens.HomeScreen
 import com.zalithfcl.ui.screens.SettingsScreen
 import com.zalithfcl.ui.screens.VersionsScreen
@@ -50,6 +52,7 @@ import com.zalithfcl.ui.theme.ActionMenuSide
 private enum class ZalithTab(val label: String, val icon: ImageVector) {
     HOME("Trang chủ", Icons.Rounded.Home),
     VERSIONS("Phiên bản", Icons.Rounded.Layers),
+    DOWNLOAD("Tải về", Icons.Rounded.Download),
     ACCOUNTS("Tài khoản", Icons.Rounded.AccountCircle),
     SETTINGS("Cài đặt", Icons.Rounded.Settings)
 }
@@ -96,11 +99,10 @@ fun ZalithMainScreen(
                     .weight(1f)
                     .fillMaxHeight()
             ) {
-                // Clean Zalith2 Top Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(50.dp)
                         .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -125,12 +127,18 @@ fun ZalithMainScreen(
                             ZalithTab.HOME -> HomeScreen(
                                 selectedVersion = selectedVersion,
                                 selectedAccount = selectedAccount,
+                                versions = versions,
                                 settings = settings,
                                 rendererLabel = rendererLabel,
-                                versionsCount = versions.size,
                                 dataRootPath = repository.dataRootPath,
+                                onSelectVersion = { repository.selectVersion(it) },
                                 onLaunch = { repository.launchSelectedGame(context) },
+                                onLaunchVersion = { id ->
+                                    repository.selectVersion(id)
+                                    repository.launchSelectedGame(context)
+                                },
                                 onOpenVersions = { currentTab = ZalithTab.VERSIONS },
+                                onOpenDownload = { currentTab = ZalithTab.DOWNLOAD },
                                 onOpenAccounts = { currentTab = ZalithTab.ACCOUNTS },
                                 onOpenSettings = { currentTab = ZalithTab.SETTINGS },
                                 onOpenClassicTools = { repository.openClassicFclMain(context) },
@@ -145,7 +153,11 @@ fun ZalithMainScreen(
                                     repository.launchSelectedGame(context)
                                 },
                                 onRefresh = { repository.refreshVersionsAsync() },
-                                onOpenClassicDownload = { repository.openClassicFclMain(context) }
+                                onOpenClassicDownload = { currentTab = ZalithTab.DOWNLOAD }
+                            )
+
+                            ZalithTab.DOWNLOAD -> DownloadScreen(
+                                onOpenClassicFclDownload = { repository.openClassicFclMain(context) }
                             )
 
                             ZalithTab.ACCOUNTS -> AccountsScreen(
@@ -162,7 +174,9 @@ fun ZalithMainScreen(
                                 javaVersions = javaVersions,
                                 uiPrefs = uiPrefs,
                                 onUpdateGlobalSetting = { repository.updateGlobalSetting(it) },
-                                onUpdateUiPrefs = { repository.updateUiPrefs(it) }
+                                onUpdateUiPrefs = { repository.updateUiPrefs(it) },
+                                onOpenControllerEditor = { repository.openFclControllerEditor(context) },
+                                onOpenClassicFcl = { repository.openClassicFclMain(context) }
                             )
                         }
                     }
@@ -194,9 +208,9 @@ private fun ZalithSideRail(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 12.dp, horizontal = 6.dp),
+                .padding(vertical = 10.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             ZalithTab.entries.forEach { tab ->
                 val selected = tab == currentTab
@@ -209,15 +223,15 @@ private fun ZalithSideRail(
                             else MaterialTheme.colorScheme.surfaceContainerLow
                         )
                         .clickable { onSelectTab(tab) }
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
                         tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = tab.label,
