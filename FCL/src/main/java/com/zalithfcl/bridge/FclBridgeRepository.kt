@@ -23,6 +23,7 @@ import com.mio.ui.dialog.RendererEnvDialog
 import com.tungsten.fcl.activity.ControllerActivity
 import com.tungsten.fcl.activity.ShellActivity
 import com.tungsten.fcl.game.LauncherHelper
+import com.tungsten.fcl.game.ModpackHelper
 import com.tungsten.fcl.game.OAuthServer
 import com.tungsten.fcl.setting.Accounts
 import com.tungsten.fcl.setting.ConfigHolder
@@ -49,12 +50,15 @@ import com.tungsten.fclcore.game.JavaVersion
 import com.tungsten.fclcore.game.Version
 import com.tungsten.fclcore.mod.LocalModFile
 import com.tungsten.fclcore.mod.RemoteModCache
+import com.tungsten.fclcore.task.FileDownloadTask
 import com.tungsten.fclcore.task.Schedulers
 import com.tungsten.fclcore.task.Task
 import com.tungsten.fclcore.task.TaskExecutor
 import com.tungsten.fclcore.task.TaskListener
 import com.tungsten.fclcore.util.Logging
+import com.tungsten.fclcore.util.io.NetworkUtils
 import com.tungsten.fclcore.util.platform.MemoryUtils
+import java.nio.charset.StandardCharsets
 import com.tungsten.fcllibrary.component.FCLActivity
 import com.tungsten.fcllibrary.component.theme.ThemeData
 import com.tungsten.fcllibrary.component.theme.ThemeEngine
@@ -1230,7 +1234,7 @@ class FclBridgeRepository(private val context: Context) {
         val destFile = File(FCLPath.CACHE_DIR, "FoldCraftLauncher-update.apk")
         val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
         dialog.setTitle("Đang tải $title")
-        val task = com.tungsten.fclcore.task.FileDownloadTask(NetworkUtils.toURL(apkUrl), destFile)
+        val task = FileDownloadTask(NetworkUtils.toURL(apkUrl), destFile)
         task.name = title
         val executor = task.executor()
         dialog.setExecutor(executor, true)
@@ -1255,6 +1259,50 @@ class FclBridgeRepository(private val context: Context) {
                         }
                     } else if (!success) {
                         toast("Tải APK thất bại: ${taskExecutor.exception?.message ?: "Lỗi mạng"}")
+                    }
+                }
+            }
+        })
+        dialog.show()
+        executor.start()
+    }
+
+    fun installModpackFromUrl(
+        activityContext: Context,
+        instanceName: String,
+        downloadUrl: String,
+        fileName: String
+    ) {
+        val cleanName = instanceName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").ifEmpty { "Modpack" }
+        val profile = currentProfile()
+        val cacheDir = File(FCLPath.CACHE_DIR, "modpacks").apply { mkdirs() }
+        val cacheFile = File(cacheDir, fileName.ifBlank { "$cleanName.mrpack" })
+
+        val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
+        dialog.setTitle("Đang cài Modpack: $cleanName")
+
+        val downloadTask = FileDownloadTask(NetworkUtils.toURL(downloadUrl), cacheFile).apply {
+            name = cleanName
+        }
+        val fullTask = downloadTask.thenComposeAsync {
+            val modpack = ModpackHelper.readModpackManifest(cacheFile.toPath(), StandardCharsets.UTF_8)
+            ModpackHelper.getInstallTask(profile, cacheFile, cleanName, modpack)
+        }
+
+        val executor = fullTask.executor()
+        dialog.setExecutor(executor, true)
+        executor.addTaskListener(object : TaskListener() {
+            override fun onStop(success: Boolean, taskExecutor: TaskExecutor) {
+                runCatching { if (cacheFile.exists()) cacheFile.delete() }
+                Schedulers.androidUIThread().execute {
+                    if (success) {
+                        profile.selectedVersion = cleanName
+                        refreshVersionsAsync()
+                        refreshAll()
+                        toast("Đã cài xong Modpack: $cleanName")
+                    } else {
+                        val err = taskExecutor.exception?.message ?: "Cài Modpack thất bại"
+                        toast(err)
                     }
                 }
             }

@@ -106,6 +106,12 @@ private data class ModrinthHit(
     val projectType: String
 )
 
+private data class ModrinthFileInfo(
+    val url: String,
+    val fileName: String,
+    val versionNumber: String
+)
+
 /**
  * Full Zalith Launcher 2 DownloadScreen completely replacing FCL's old DownloadUI:
  * - Game category fetches REAL Minecraft versions via FCL's GameVersionList and installs via GameBuilder + TaskDialog.
@@ -133,6 +139,8 @@ fun DownloadScreen(
     // Modrinth state
     var results by remember { mutableStateOf<List<ModrinthHit>>(emptyList()) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
+    var modpackInstallTarget by remember { mutableStateOf<Pair<ModrinthHit, ModrinthFileInfo>?>(null) }
+    var modpackNameDraft by remember { mutableStateOf("") }
 
     fun loadGameVersions() {
         isLoading = true
@@ -359,7 +367,32 @@ fun DownloadScreen(
                                         Text("bởi ${hit.author} • ${formatDownloads(hit.downloads)} lượt tải", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 3.dp))
                                     }
                                     val subFolder = category.targetSubFolder
-                                    if (subFolder != null && !selectedVersionName.isNullOrBlank()) {
+                                    if (category == DownloadCategory.MODPACK) {
+                                        FilledTonalButton(
+                                            enabled = downloadingId == null,
+                                            onClick = {
+                                                scope.launch {
+                                                    downloadingId = hit.projectId
+                                                    val res = fetchLatestModrinthFileInfo(hit.projectId)
+                                                    downloadingId = null
+                                                    res.onSuccess { info ->
+                                                        modpackNameDraft = hit.title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                                                        modpackInstallTarget = hit to info
+                                                    }.onFailure { err ->
+                                                        Toast.makeText(context, "Lỗi lấy thông tin modpack: ${err.message}", Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            if (downloadingId == hit.projectId) {
+                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                            } else {
+                                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Text(" Cài")
+                                            }
+                                        }
+                                    } else if (subFolder != null && !selectedVersionName.isNullOrBlank()) {
                                         FilledTonalButton(
                                             enabled = downloadingId == null,
                                             onClick = {
@@ -436,6 +469,41 @@ fun DownloadScreen(
             }
         )
     }
+
+    // Install Modpack Dialog
+    modpackInstallTarget?.let { (hit, fileInfo) ->
+        AlertDialog(
+            onDismissRequest = { modpackInstallTarget = null },
+            title = { Text("Cài đặt Modpack") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${hit.title} (${fileInfo.versionNumber}) • Tải và cài đặt trực tiếp bằng nhân FCL.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = modpackNameDraft,
+                        onValueChange = { modpackNameDraft = it },
+                        label = { Text("Tên phiên bản Modpack") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val name = modpackNameDraft
+                    modpackInstallTarget = null
+                    repository.installModpackFromUrl(context, name, fileInfo.url, fileInfo.fileName)
+                }) { Text("Tải & Cài đặt") }
+            },
+            dismissButton = {
+                TextButton(onClick = { modpackInstallTarget = null }) { Text("Hủy") }
+            }
+        )
+    }
 }
 
 private suspend fun searchModrinth(query: String, projectType: String): List<ModrinthHit> =
@@ -473,7 +541,7 @@ private suspend fun searchModrinth(query: String, projectType: String): List<Mod
         }
     }
 
-private suspend fun downloadLatestModrinthFile(projectId: String, destDir: File): Result<String> =
+private suspend fun fetchLatestModrinthFileInfo(projectId: String): Result<ModrinthFileInfo> =
     withContext(Dispatchers.IO) {
         runCatching {
             val apiUrl = "https://api.modrinth.com/v2/project/$projectId/version"
@@ -489,14 +557,25 @@ private suspend fun downloadLatestModrinthFile(projectId: String, destDir: File)
                 conn.disconnect()
             }
             require(arr.length() > 0) { "Không có bản phát hành nào" }
-            val files = arr.getJSONObject(0).getJSONArray("files")
+            val verObj = arr.getJSONObject(0)
+            val files = verObj.getJSONArray("files")
             require(files.length() > 0) { "Không tìm thấy tệp tải về" }
             val fileObj = files.getJSONObject(0)
-            val downloadUrl = fileObj.getString("url")
-            val fileName = fileObj.getString("filename")
+            ModrinthFileInfo(
+                url = fileObj.getString("url"),
+                fileName = fileObj.getString("filename"),
+                versionNumber = verObj.optString("version_number", "latest")
+            )
+        }
+    }
+
+private suspend fun downloadLatestModrinthFile(projectId: String, destDir: File): Result<String> =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val info = fetchLatestModrinthFileInfo(projectId).getOrThrow()
             destDir.mkdirs()
-            val targetFile = File(destDir, fileName)
-            val dlConn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+            val targetFile = File(destDir, info.fileName)
+            val dlConn = (URL(info.url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10000
                 readTimeout = 20000
                 setRequestProperty("User-Agent", "Zalith2-FCL/1.0")
@@ -508,7 +587,7 @@ private suspend fun downloadLatestModrinthFile(projectId: String, destDir: File)
             } finally {
                 dlConn.disconnect()
             }
-            fileName
+            info.fileName
         }
     }
 
