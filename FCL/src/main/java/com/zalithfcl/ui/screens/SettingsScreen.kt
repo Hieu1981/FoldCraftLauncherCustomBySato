@@ -147,6 +147,7 @@ fun SettingsScreen(
     javaVersions: List<JavaVersion>,
     plugins: List<PluginSummary>,
     uiPrefs: UiPreferences,
+    selectedAccountName: String? = null,
     onUpdateGlobalSetting: (VersionSetting.() -> Unit) -> Unit,
     onUpdateDownloadSettings: (DownloadSource?, DownloadSource?, Boolean?, Int?) -> Unit,
     onSelectProfile: (ProfileSummary) -> Unit,
@@ -949,8 +950,12 @@ fun SettingsScreen(
 
                 SettingsTab.ABOUT -> {
                     SettingsSectionCard("Fold Craft Launcher") {
+                        InfoLine("Người thực hiện chỉnh sửa UI", "Ikawa_Sato")
+                        InfoLine("Nickname trong game", selectedAccountName ?: "Chưa chọn tài khoản")
+                        InfoLine("Phiên bản chỉnh sửa", BuildConfig.VERSION_NAME)
+                        InfoLine("Phiên bản UI Zalith 2", "2.9.3")
+                        InfoLine("Phiên bản nhân FCL", "1.3.5.3")
                         InfoLine("Package Name (đang cài)", context.packageName)
-                        InfoLine("Phiên bản", BuildConfig.VERSION_NAME)
                         InfoLine("Kiến trúc", "Giao diện Zalith 2 (Jetpack Compose) + Nhân FCL")
                         InfoLine("Thư mục game chung", FCLPath.SHARED_COMMON_DIR ?: "-")
                         InfoLine("Game riêng tư", FCLPath.PRIVATE_COMMON_DIR ?: "-")

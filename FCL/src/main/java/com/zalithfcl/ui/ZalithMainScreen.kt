@@ -372,6 +372,7 @@ fun ZalithMainScreen(
                             javaVersions = javaVersions,
                             plugins = plugins,
                             uiPrefs = uiPrefs,
+                            selectedAccountName = selectedAccount?.username,
                             onUpdateGlobalSetting = { repository.updateGlobalSetting(it) },
                             onUpdateDownloadSettings = { vSrc, fSrc, auto, threads ->
                                 repository.updateDownloadSettings(vSrc, fSrc, auto, threads)
