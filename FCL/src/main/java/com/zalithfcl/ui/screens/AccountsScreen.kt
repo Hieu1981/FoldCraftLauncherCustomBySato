@@ -1,12 +1,20 @@
 package com.zalithfcl.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,12 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,34 +45,56 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tungsten.fclcore.auth.Account
+import com.tungsten.fclcore.auth.authlibinjector.AuthlibInjectorServer
 import com.zalithfcl.bridge.AccountSummary
+import com.zalithfcl.bridge.AuthlibServerSummary
+import com.zalithfcl.bridge.OAuthLoginState
+import kotlinx.coroutines.launch
 
+/**
+ * Full Zalith Launcher 2 AccountManageScreen replacing FCL's old AccountUI:
+ * - Offline account creation
+ * - Native Compose Microsoft OAuth device-code/browser flow
+ * - Authlib-Injector server list & management
+ */
 @Composable
 fun AccountsScreen(
     accounts: List<AccountSummary>,
+    authlibServers: List<AuthlibServerSummary>,
+    oauthState: OAuthLoginState,
     onSelectAccount: (Account) -> Unit,
     onAddOfflineAccount: (String) -> Boolean,
     onRemoveAccount: (Account) -> Unit,
-    onOpenClassicLogin: () -> Unit
+    onStartMicrosoftLogin: () -> Unit,
+    onDismissOAuth: () -> Unit,
+    onAddAuthlibServer: suspend (String) -> Boolean,
+    onRemoveAuthlibServer: (AuthlibInjectorServer) -> Unit
 ) {
-    var showAddDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showAddOffline by remember { mutableStateOf(false) }
+    var showAddAuthlib by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
+    var authlibUrl by remember { mutableStateOf("") }
+    var addingAuthlib by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -68,24 +103,23 @@ fun AccountsScreen(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            FilledTonalButton(
-                onClick = onOpenClassicLogin,
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Text("Microsoft / Authlib")
+            FilledTonalButton(onClick = { showAddAuthlib = true }, shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Dns, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(" Authlib")
             }
-            Button(
-                onClick = { showAddDialog = true },
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("  Thêm Offline")
+            FilledTonalButton(onClick = onStartMicrosoftLogin, shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(" Microsoft")
+            }
+            Button(onClick = { showAddOffline = true }, shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(" Offline")
             }
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 12.dp)
         ) {
             items(accounts, key = { "${it.typeLabel}_${it.id}_${it.username}" }) { item ->
@@ -98,14 +132,14 @@ fun AccountsScreen(
                         containerColor = if (item.isSelected) {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainer
+                            MaterialTheme.colorScheme.surfaceContainerLow
                         }
                     )
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -116,23 +150,40 @@ fun AccountsScreen(
                             modifier = Modifier.size(30.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.username,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = item.typeLabel,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text(item.username, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(item.typeLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = { onRemoveAccount(item.raw) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Delete,
-                                contentDescription = "Xóa",
-                                tint = MaterialTheme.colorScheme.error
-                            )
+                            Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+
+            if (authlibServers.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Máy chủ xác thực Authlib-Injector (${authlibServers.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                }
+                items(authlibServers, key = { it.url }) { server ->
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(server.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(server.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(onClick = { onRemoveAuthlibServer(server.raw) }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa máy chủ", tint = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -140,9 +191,9 @@ fun AccountsScreen(
         }
     }
 
-    if (showAddDialog) {
+    if (showAddOffline) {
         AlertDialog(
-            onDismissRequest = { showAddDialog = false },
+            onDismissRequest = { showAddOffline = false },
             title = { Text("Thêm tài khoản Offline") },
             text = {
                 OutlinedTextField(
@@ -155,21 +206,95 @@ fun AccountsScreen(
                 )
             },
             confirmButton = {
+                Button(onClick = {
+                    if (onAddOfflineAccount(username)) {
+                        username = ""
+                        showAddOffline = false
+                    }
+                }) { Text("Thêm") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddOffline = false }) { Text("Hủy") }
+            }
+        )
+    }
+
+    if (showAddAuthlib) {
+        AlertDialog(
+            onDismissRequest = { if (!addingAuthlib) showAddAuthlib = false },
+            title = { Text("Thêm máy chủ Authlib-Injector") },
+            text = {
+                OutlinedTextField(
+                    value = authlibUrl,
+                    onValueChange = { authlibUrl = it },
+                    label = { Text("URL máy chủ (ví dụ https://littleskin.cn/api/yggdrasil)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
                 Button(
+                    enabled = !addingAuthlib,
                     onClick = {
-                        if (onAddOfflineAccount(username)) {
-                            username = ""
-                            showAddDialog = false
+                        scope.launch {
+                            addingAuthlib = true
+                            val ok = onAddAuthlibServer(authlibUrl)
+                            addingAuthlib = false
+                            if (ok) {
+                                authlibUrl = ""
+                                showAddAuthlib = false
+                            }
                         }
                     }
                 ) {
-                    Text("Thêm")
+                    if (addingAuthlib) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else Text("Thêm")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
-                    Text("Hủy")
+                TextButton(onClick = { showAddAuthlib = false }) { Text("Hủy") }
+            }
+        )
+    }
+
+    if (oauthState.inProgress || oauthState.error != null) {
+        AlertDialog(
+            onDismissRequest = { if (!oauthState.inProgress) onDismissOAuth() },
+            title = { Text("Đăng nhập Microsoft OAuth") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (oauthState.inProgress) CircularProgressIndicator()
+                    Text(oauthState.error ?: oauthState.message.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    oauthState.userCode?.let { code ->
+                        Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(code, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                IconButton(onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("Microsoft Code", code))
+                                    Toast.makeText(context, "Đã sao chép mã: $code", Toast.LENGTH_SHORT).show()
+                                }) { Icon(Icons.Rounded.ContentCopy, contentDescription = "Sao chép") }
+                            }
+                        }
+                    }
+                    val targetUrl = oauthState.browserUrl ?: oauthState.verificationUri
+                    targetUrl?.let { url ->
+                        FilledTonalButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }) {
+                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(" Mở trình duyệt")
+                        }
+                    }
                 }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismissOAuth) { Text(if (oauthState.inProgress) "Hủy" else "Đóng") }
             }
         )
     }

@@ -1,53 +1,144 @@
 package com.zalithfcl.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mio.data.Renderer
+import com.mio.plugin.DriverPlugin
+import com.tungsten.fclcore.game.JavaVersion
+import com.tungsten.fcllibrary.component.FCLActivity
+import com.zalithfcl.bridge.FclBridgeRepository
+import com.zalithfcl.bridge.LocalModSummary
+import com.zalithfcl.bridge.ProfileSummary
 import com.zalithfcl.bridge.VersionSummary
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
+/**
+ * Complete Zalith Launcher 2 VersionsManageScreen replacing FCL's VersionUI & ManageUI:
+ * - Profile switcher (Shared / Private / Custom directory via FileBrowser)
+ * - Version list with search, select, play, rename, delete
+ * - Embedded Per-Version Settings view (usesGlobal, renderer override, driver, Java, RAM, args, isolation)
+ * - Embedded Local Mods Manager (scan, toggle enable/disable, delete)
+ */
 @Composable
 fun VersionsScreen(
+    repository: FclBridgeRepository,
+    profiles: List<ProfileSummary>,
     versions: List<VersionSummary>,
+    renderers: List<Renderer>,
+    drivers: List<DriverPlugin.Driver>,
+    javaVersions: List<JavaVersion>,
+    initialVersionSettingsId: String?,
+    onClearInitialVersionSettings: () -> Unit,
     onSelectVersion: (String) -> Unit,
     onLaunchVersion: (String) -> Unit,
     onRefresh: () -> Unit,
-    onOpenClassicDownload: () -> Unit
+    onOpenDownload: () -> Unit
 ) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
+    var editingVersionId by remember { mutableStateOf<String?>(initialVersionSettingsId) }
+    var managingModsVersionId by remember { mutableStateOf<String?>(null) }
+    var renameTarget by remember { mutableStateOf<VersionSummary?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<VersionSummary?>(null) }
+    var showAddProfile by remember { mutableStateOf(false) }
+    var newProfileName by remember { mutableStateOf("") }
+    var newProfileDir by remember { mutableStateOf("") }
+
+    LaunchedEffect(initialVersionSettingsId) {
+        if (!initialVersionSettingsId.isNullOrBlank()) {
+            editingVersionId = initialVersionSettingsId
+            onClearInitialVersionSettings()
+        }
+    }
+
+    editingVersionId?.let { targetId ->
+        VersionSettingsView(
+            repository = repository,
+            versionId = targetId,
+            renderers = renderers,
+            drivers = drivers,
+            javaVersions = javaVersions,
+            onBack = { editingVersionId = null },
+            onOpenMods = {
+                editingVersionId = null
+                managingModsVersionId = targetId
+            }
+        )
+        return
+    }
+
+    managingModsVersionId?.let { targetId ->
+        LocalModsView(
+            repository = repository,
+            versionId = targetId,
+            onBack = { managingModsVersionId = null },
+            onOpenDownloadMods = onOpenDownload
+        )
+        return
+    }
+
     val filtered = remember(versions, query) {
         if (query.isBlank()) versions
         else versions.filter {
@@ -59,13 +150,39 @@ fun VersionsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Profile switcher strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            profiles.forEach { p ->
+                FilterChip(
+                    selected = p.isSelected,
+                    onClick = { repository.selectProfile(p.raw) },
+                    leadingIcon = { Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(p.name) }
+                )
+            }
+            FilledTonalButton(
+                onClick = { showAddProfile = true },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(" Thư mục")
+            }
+        }
+
+        // Search & Action Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedTextField(
                 value = query,
@@ -78,12 +195,13 @@ fun VersionsScreen(
             IconButton(onClick = onRefresh) {
                 Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
             }
-            FilledTonalButton(
-                onClick = onOpenClassicDownload,
-                shape = RoundedCornerShape(16.dp)
+            Button(
+                onClick = onOpenDownload,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.height(52.dp)
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text("  Cài bản mới")
+                Text(" Cài mới")
             }
         }
 
@@ -98,29 +216,15 @@ fun VersionsScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Layers,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                    )
-                    Text(
-                        text = "Chưa tìm thấy phiên bản Minecraft nào",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                    Text(
-                        text = "Nhấn \"Cài bản mới\" để tải game bằng trình tải FCL",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+                    Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                    Text("Chưa có phiên bản Minecraft nào", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                    Text("Bấm \"Cài mới\" để tải Minecraft qua nhân FCL", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 12.dp)
             ) {
                 items(filtered, key = { it.id }) { item ->
@@ -133,16 +237,16 @@ fun VersionsScreen(
                             containerColor = if (item.isSelected) {
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+                                MaterialTheme.colorScheme.surfaceContainerLow
                             }
                         )
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 imageVector = if (item.isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.Layers,
@@ -150,25 +254,371 @@ fun VersionsScreen(
                                 tint = if (item.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Column(modifier = Modifier.weight(1f)) {
+                                Text(item.id, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val settingMode = if (item.usesGlobal) "Toàn cục" else "Cấu hình riêng"
+                                val ov = item.rendererOverride?.let { " • Override: $it" } ?: ""
                                 Text(
-                                    text = item.id,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    "MC ${item.gameVersion} • $settingMode • ${if (item.isIsolated) "Cách ly" else "Chung"}$ov",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "MC ${item.gameVersion} • ${if (item.isIsolated) "Cách ly thư mục" else "Dùng chung"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            }
+                            IconButton(onClick = { managingModsVersionId = item.id }) {
+                                Icon(Icons.Rounded.Extension, contentDescription = "Quản lý Mods")
+                            }
+                            IconButton(onClick = { editingVersionId = item.id }) {
+                                Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt phiên bản")
+                            }
+                            IconButton(onClick = {
+                                renameTarget = item
+                                renameText = item.id
+                            }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Đổi tên")
+                            }
+                            IconButton(onClick = { deleteTarget = item }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
                             }
                             FilledTonalButton(
                                 onClick = { onLaunchVersion(item.id) },
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text("Chơi")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Đổi tên phiên bản") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    label = { Text("Tên mới") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp)
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (repository.renameVersion(target.id, renameText)) renameTarget = null
+                }) { Text("Lưu") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Hủy") }
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Xóa phiên bản?") },
+            text = { Text("Sẽ xóa vĩnh viễn \"${target.id}\" khỏi ổ đĩa.") },
+            confirmButton = {
+                Button(onClick = {
+                    repository.deleteVersion(target.id)
+                    deleteTarget = null
+                }) { Text("Xóa") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Hủy") }
+            }
+        )
+    }
+
+    if (showAddProfile) {
+        AlertDialog(
+            onDismissRequest = { showAddProfile = false },
+            title = { Text("Thêm thư mục game (Profile)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newProfileName,
+                        onValueChange = { newProfileName = it },
+                        label = { Text("Tên Profile") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = newProfileDir,
+                            onValueChange = { newProfileDir = it },
+                            label = { Text("Đường dẫn thư mục") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        val act = context as? FCLActivity
+                        if (act != null) {
+                            IconButton(onClick = {
+                                repository.pickDirectory(act) { picked -> newProfileDir = picked }
+                            }) {
+                                Icon(Icons.Rounded.Folder, contentDescription = "Chọn thư mục")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (repository.addProfile(newProfileName, newProfileDir)) {
+                        newProfileName = ""
+                        newProfileDir = ""
+                        showAddProfile = false
+                    }
+                }) { Text("Thêm") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddProfile = false }) { Text("Hủy") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VersionSettingsView(
+    repository: FclBridgeRepository,
+    versionId: String,
+    renderers: List<Renderer>,
+    drivers: List<DriverPlugin.Driver>,
+    javaVersions: List<JavaVersion>,
+    onBack: () -> Unit,
+    onOpenMods: () -> Unit
+) {
+    var snapshot by remember(versionId) { mutableStateOf(repository.readVersionSettings(versionId)) }
+    val versionSummary = remember(versionId) {
+        repository.versions.value.firstOrNull { it.id == versionId }
+    }
+    var usesGlobal by remember(versionId) { mutableStateOf(versionSummary?.usesGlobal ?: true) }
+    var rendererOverride by remember(versionId) { mutableStateOf(versionSummary?.rendererOverride) }
+    var javaArgsDraft by remember(versionId) { mutableStateOf(snapshot.javaArgs) }
+    var mcArgsDraft by remember(versionId) { mutableStateOf(snapshot.minecraftArgs) }
+    var serverIpDraft by remember(versionId) { mutableStateOf(snapshot.serverIp) }
+
+    fun update(block: com.tungsten.fcl.setting.VersionSetting.() -> Unit) {
+        repository.updateVersionSetting(versionId, block)
+        snapshot = repository.readVersionSettings(versionId)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại") }
+            Text("Cài đặt: $versionId", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FilledTonalButton(onClick = onOpenMods, shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(" Mods")
+            }
+        }
+
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Dùng cài đặt toàn cục (Global)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Tắt để cấu hình riêng RAM, Java, Renderer cho bản này", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = usesGlobal, onCheckedChange = {
+                        usesGlobal = it
+                        update { isUsesGlobal = it }
+                    })
+                }
+                HorizontalDivider()
+                Text("Ghi đè Renderer nhanh (luôn ưu tiên)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = rendererOverride == null,
+                        onClick = {
+                            rendererOverride = null
+                            repository.setVersionRendererOverride(versionId, null)
+                        },
+                        label = { Text("Theo mặc định") }
+                    )
+                    renderers.forEach { r ->
+                        FilterChip(
+                            selected = rendererOverride == r.id,
+                            onClick = {
+                                rendererOverride = r.id
+                                repository.setVersionRendererOverride(versionId, r.id)
+                            },
+                            label = { Text(r.name) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!usesGlobal) {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Renderer & Vulkan Driver", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        renderers.forEach { r ->
+                            FilterChip(selected = snapshot.rendererId == r.id, onClick = { update { renderer = r.id } }, label = { Text(r.name) })
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        drivers.forEach { d ->
+                            FilterChip(selected = snapshot.driverName == d.driver, onClick = { update { driver = d.driver } }, label = { Text(d.driver) })
+                        }
+                    }
+                    HorizontalDivider()
+                    Text("Java Runtime", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = snapshot.javaName == "Auto", onClick = { update { java = "Auto" } }, label = { Text("Auto") })
+                        javaVersions.forEach { jv ->
+                            FilterChip(selected = snapshot.javaName == jv.name, onClick = { update { java = jv.name } }, label = { Text(jv.name) })
+                        }
+                    }
+                    HorizontalDivider()
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tự động RAM (${snapshot.maxMemoryMb} MB)", style = MaterialTheme.typography.titleSmall)
+                        Switch(checked = snapshot.autoMemory, onCheckedChange = { update { isAutoMemory = it } })
+                    }
+                    if (!snapshot.autoMemory) {
+                        val maxMemLimit = (snapshot.totalMemoryMb * 0.85f).coerceAtLeast(1024f)
+                        Slider(
+                            value = snapshot.maxMemoryMb.toFloat().coerceIn(512f, maxMemLimit),
+                            onValueChange = { mb -> update { maxMemory = (mb / 128f).roundToInt() * 128 } },
+                            valueRange = 512f..maxMemLimit
+                        )
+                    }
+                    HorizontalDivider()
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Cách ly thư mục phiên bản", style = MaterialTheme.typography.titleSmall)
+                        Switch(checked = snapshot.isolateGameDir, onCheckedChange = { update { isIsolateGameDir = it } })
+                    }
+                    OutlinedTextField(
+                        value = serverIpDraft,
+                        onValueChange = { serverIpDraft = it; update { serverIp = it } },
+                        label = { Text("Tự vào Server (IP:Port)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = javaArgsDraft,
+                        onValueChange = { javaArgsDraft = it; update { javaArgs = it } },
+                        label = { Text("JVM Arguments") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = mcArgsDraft,
+                        onValueChange = { mcArgsDraft = it; update { minecraftArgs = it } },
+                        label = { Text("Minecraft Arguments") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalModsView(
+    repository: FclBridgeRepository,
+    versionId: String,
+    onBack: () -> Unit,
+    onOpenDownloadMods: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var mods by remember { mutableStateOf<List<LocalModSummary>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    fun reload() {
+        scope.launch {
+            loading = true
+            mods = repository.loadModsForVersion(versionId)
+            loading = false
+        }
+    }
+
+    LaunchedEffect(versionId) { reload() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại") }
+            Text("Mods: $versionId (${mods.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(onClick = { reload() }) { Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới") }
+            Button(onClick = onOpenDownloadMods, shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(" Tải Mod")
+            }
+        }
+
+        if (loading) {
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+            }
+        } else if (mods.isEmpty()) {
+            Surface(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Chưa có Mod nào trong phiên bản này")
+                }
+            }
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(mods, key = { it.fileName }) { mod ->
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(mod.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${mod.version.ifBlank { "?" }} • ${mod.fileName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Switch(
+                                checked = mod.isActive,
+                                onCheckedChange = {
+                                    scope.launch {
+                                        repository.toggleMod(versionId, mod)
+                                        reload()
+                                    }
+                                }
+                            )
+                            IconButton(onClick = {
+                                scope.launch {
+                                    repository.deleteMod(versionId, mod)
+                                    reload()
+                                }
+                            }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }

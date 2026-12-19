@@ -36,16 +36,14 @@ import com.mio.util.loginStageText
 import com.tungsten.fcl.FCLApp
 import com.tungsten.fcl.R
 import com.tungsten.fcl.activity.JVMActivity
-import com.tungsten.fcl.activity.MainActivity
 import com.tungsten.fcl.control.MenuType
 import com.tungsten.fcl.setting.GameOption
 import com.tungsten.fcl.setting.MenuSetting
 import com.tungsten.fcl.setting.Profile
 import com.tungsten.fcl.setting.VersionSetting
-import com.tungsten.fcl.ui.TaskDialog
-import com.tungsten.fcl.ui.UIManager
 import com.tungsten.fcl.util.JnaNatives
 import com.tungsten.fcl.util.TaskCancellationAction
+import com.tungsten.fcl.ui.TaskDialog
 import com.tungsten.fclauncher.bridge.FCLBridge
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fclcore.auth.Account
@@ -402,10 +400,6 @@ class LauncherHelper(
             intent.putExtras(bundle)
             LOG.log(Level.INFO, "Start JVMActivity!")
             context.startActivity(intent)
-            if (MainActivity.getInstance().shouldPlayVideo()) {
-                MainActivity.getInstance().mediaPlayer = null
-                MainActivity.getInstance().binding.videoView.stopPlayback()
-            }
             if (context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
                     .getBoolean("autoExitLauncher", false)
             ) {
@@ -595,9 +589,7 @@ class LauncherHelper(
                         // 跳转失败同样取消启动，避免退化成用户未选择的“继续启动”
                         withContext(Dispatchers.Main) {
                             runCatching {
-                                MainActivity.getInstance().binding.manage.isSelected = true
-                                val tabLayout = UIManager.instance.manageUI.tabLayout
-                                tabLayout.selectTab(tabLayout.getTabAt(2))
+                                onOpenModLoaderInstaller?.invoke()
                             }.onFailure {
                                 LOG.log(Level.WARNING, "Unable to open mod loader install page", it)
                             }
@@ -923,5 +915,10 @@ class LauncherHelper(
             }
             dismiss()
         }
+    }
+
+    companion object {
+        @JvmStatic
+        var onOpenModLoaderInstaller: (() -> Unit)? = null
     }
 }

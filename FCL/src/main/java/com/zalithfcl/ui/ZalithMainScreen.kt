@@ -1,7 +1,12 @@
 package com.zalithfcl.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.background
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,63 +20,120 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zalithfcl.bridge.FclBridgeRepository
 import com.zalithfcl.ui.screens.AccountsScreen
 import com.zalithfcl.ui.screens.DownloadScreen
 import com.zalithfcl.ui.screens.HomeScreen
+import com.zalithfcl.ui.screens.LogViewScreen
+import com.zalithfcl.ui.screens.MultiplayerScreen
 import com.zalithfcl.ui.screens.SettingsScreen
 import com.zalithfcl.ui.screens.VersionsScreen
-import com.zalithfcl.ui.theme.ActionMenuSide
 
-private enum class ZalithTab(val label: String, val icon: ImageVector) {
-    HOME("Trang chủ", Icons.Rounded.Home),
-    VERSIONS("Phiên bản", Icons.Rounded.Layers),
-    DOWNLOAD("Tải về", Icons.Rounded.Download),
-    ACCOUNTS("Tài khoản", Icons.Rounded.AccountCircle),
-    SETTINGS("Cài đặt", Icons.Rounded.Settings)
+enum class ZalithRoute(val title: String) {
+    HOME("Zalith Launcher 2"),
+    VERSIONS("Quản lý phiên bản"),
+    DOWNLOAD("Tải về"),
+    ACCOUNTS("Quản lý tài khoản"),
+    MULTIPLAYER("Nhiều người chơi"),
+    LOGS("Nhật ký game"),
+    SETTINGS("Cài đặt")
 }
 
+/**
+ * Authentic Zalith Launcher 2 MainScreen shell:
+ * - Sleek 44dp TopBar (animated Back + Home on sub-screens, Title, right quick icon strip:
+ *   Download, Multiplayer, Logs, Tasks Drawer with live FCL DownloadManager badge, Settings)
+ * - NO clunky side rail on Home (uses Zalith2's iconic 7:3 split inside HomeScreen)
+ * - Slide-in Task Drawer backed by FCL's DownloadManager.tasks StateFlow
+ * - Zero old FCL launcher UI anywhere!
+ */
 @Composable
 fun ZalithMainScreen(
-    repository: FclBridgeRepository
+    repository: FclBridgeRepository,
+    requestedRoute: ZalithRoute? = null,
+    onClearRequestedRoute: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var currentTab by remember { mutableStateOf(ZalithTab.HOME) }
+    val backStack = remember { mutableStateListOf(ZalithRoute.HOME) }
+    val currentRoute = backStack.lastOrNull() ?: ZalithRoute.HOME
+    var isTaskDrawerOpen by remember { mutableStateOf(false) }
+    var pendingVersionSettingsId by remember { mutableStateOf<String?>(null) }
+
+    fun navigateTo(route: ZalithRoute) {
+        if (route == ZalithRoute.HOME) {
+            backStack.clear()
+            backStack.add(ZalithRoute.HOME)
+        } else if (currentRoute != route) {
+            backStack.add(route)
+        }
+    }
+
+    fun goBack() {
+        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+    }
+
+    if (requestedRoute != null) {
+        navigateTo(requestedRoute)
+        onClearRequestedRoute()
+    }
+
+    BackHandler(enabled = isTaskDrawerOpen || backStack.size > 1) {
+        if (isTaskDrawerOpen) isTaskDrawerOpen = false else goBack()
+    }
 
     val uiPrefs by repository.uiPrefs.collectAsStateWithLifecycle()
+    val profiles by repository.profiles.collectAsStateWithLifecycle()
     val versions by repository.versions.collectAsStateWithLifecycle()
     val accounts by repository.accounts.collectAsStateWithLifecycle()
+    val authlibServers by repository.authlibServers.collectAsStateWithLifecycle()
+    val oauthState by repository.oauthState.collectAsStateWithLifecycle()
+    val selectedProfileName by repository.selectedProfileName.collectAsStateWithLifecycle()
     val selectedVersion by repository.selectedVersionName.collectAsStateWithLifecycle()
     val selectedAccount by repository.selectedAccount.collectAsStateWithLifecycle()
     val renderers by repository.renderers.collectAsStateWithLifecycle()
+    val drivers by repository.drivers.collectAsStateWithLifecycle()
+    val controllers by repository.controllers.collectAsStateWithLifecycle()
     val javaVersions by repository.javaVersions.collectAsStateWithLifecycle()
+    val plugins by repository.plugins.collectAsStateWithLifecycle()
     val settings by repository.settings.collectAsStateWithLifecycle()
+    val downloadSettings by repository.downloadSettings.collectAsStateWithLifecycle()
+    val downloadTasks by repository.downloadTasks.collectAsStateWithLifecycle()
+    val downloadProgress by repository.downloadProgress.collectAsStateWithLifecycle()
 
     val rendererLabel = remember(renderers, settings.rendererId) {
         renderers.firstOrNull { it.id == settings.rendererId }?.name ?: settings.rendererId
@@ -81,176 +143,249 @@ fun ZalithMainScreen(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            val rail: @Composable () -> Unit = {
-                ZalithSideRail(
-                    currentTab = currentTab,
-                    onSelectTab = { currentTab = it },
-                    onOpenClassicFcl = { repository.openClassicFclMain(context) }
-                )
-            }
-
-            if (uiPrefs.actionMenuSide == ActionMenuSide.LEFT) {
-                rail()
-            }
-
-            Column(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Signature Zalith Launcher 2 TopBar (44dp)
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = currentTab.label,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "Zalith2 × FCL",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    Crossfade(targetState = currentTab, label = "zalith_tab_crossfade") { tab ->
-                        when (tab) {
-                            ZalithTab.HOME -> HomeScreen(
-                                selectedVersion = selectedVersion,
-                                selectedAccount = selectedAccount,
-                                versions = versions,
-                                settings = settings,
-                                rendererLabel = rendererLabel,
-                                dataRootPath = repository.dataRootPath,
-                                onSelectVersion = { repository.selectVersion(it) },
-                                onLaunch = { repository.launchSelectedGame(context) },
-                                onLaunchVersion = { id ->
-                                    repository.selectVersion(id)
-                                    repository.launchSelectedGame(context)
-                                },
-                                onOpenVersions = { currentTab = ZalithTab.VERSIONS },
-                                onOpenDownload = { currentTab = ZalithTab.DOWNLOAD },
-                                onOpenAccounts = { currentTab = ZalithTab.ACCOUNTS },
-                                onOpenSettings = { currentTab = ZalithTab.SETTINGS },
-                                onOpenClassicTools = { repository.openClassicFclMain(context) },
-                                onOpenControllerEditor = { repository.openFclControllerEditor(context) }
-                            )
-
-                            ZalithTab.VERSIONS -> VersionsScreen(
-                                versions = versions,
-                                onSelectVersion = { repository.selectVersion(it) },
-                                onLaunchVersion = { id ->
-                                    repository.selectVersion(id)
-                                    repository.launchSelectedGame(context)
-                                },
-                                onRefresh = { repository.refreshVersionsAsync() },
-                                onOpenClassicDownload = { currentTab = ZalithTab.DOWNLOAD }
-                            )
-
-                            ZalithTab.DOWNLOAD -> DownloadScreen(
-                                onOpenClassicFclDownload = { repository.openClassicFclMain(context) }
-                            )
-
-                            ZalithTab.ACCOUNTS -> AccountsScreen(
-                                accounts = accounts,
-                                onSelectAccount = { repository.selectAccount(it) },
-                                onAddOfflineAccount = { repository.addOfflineAccount(it) },
-                                onRemoveAccount = { repository.removeAccount(it) },
-                                onOpenClassicLogin = { repository.openClassicFclMain(context) }
-                            )
-
-                            ZalithTab.SETTINGS -> SettingsScreen(
-                                settings = settings,
-                                renderers = renderers,
-                                javaVersions = javaVersions,
-                                uiPrefs = uiPrefs,
-                                onUpdateGlobalSetting = { repository.updateGlobalSetting(it) },
-                                onUpdateUiPrefs = { repository.updateUiPrefs(it) },
-                                onOpenControllerEditor = { repository.openFclControllerEditor(context) },
-                                onOpenClassicFcl = { repository.openClassicFclMain(context) }
-                            )
+                AnimatedVisibility(visible = currentRoute != ZalithRoute.HOME) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { goBack() }) {
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại", modifier = Modifier.size(22.dp))
+                        }
+                        IconButton(onClick = { navigateTo(ZalithRoute.HOME) }) {
+                            Icon(Icons.Rounded.Home, contentDescription = "Trang chủ", modifier = Modifier.size(22.dp))
                         }
                     }
                 }
-            }
 
-            if (uiPrefs.actionMenuSide == ActionMenuSide.RIGHT) {
-                rail()
-            }
-        }
-    }
-}
-
-@Composable
-private fun ZalithSideRail(
-    currentTab: ZalithTab,
-    onSelectTab: (ZalithTab) -> Unit,
-    onOpenClassicFcl: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .width(86.dp)
-            .fillMaxHeight()
-            .padding(8.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 10.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ZalithTab.entries.forEach { tab ->
-                val selected = tab == currentTab
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerLow
-                        )
-                        .clickable { onSelectTab(tab) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Crossfade(targetState = currentRoute.title, modifier = Modifier.weight(1f).padding(start = 10.dp), label = "topbar_title") { title ->
                     Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Right quick action buttons (mirrors Zalith2 TopBar)
+                IconButton(onClick = { navigateTo(ZalithRoute.DOWNLOAD) }) {
+                    Icon(
+                        Icons.Rounded.Download,
+                        contentDescription = "Tải về",
+                        tint = if (currentRoute == ZalithRoute.DOWNLOAD) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(onClick = { navigateTo(ZalithRoute.MULTIPLAYER) }) {
+                    Icon(
+                        Icons.Rounded.Groups,
+                        contentDescription = "Nhiều người chơi",
+                        tint = if (currentRoute == ZalithRoute.MULTIPLAYER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(onClick = { navigateTo(ZalithRoute.LOGS) }) {
+                    Icon(
+                        Icons.Rounded.Article,
+                        contentDescription = "Nhật ký",
+                        tint = if (currentRoute == ZalithRoute.LOGS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(onClick = { isTaskDrawerOpen = !isTaskDrawerOpen }) {
+                    BadgedBox(
+                        badge = {
+                            if (downloadTasks.isNotEmpty()) {
+                                Badge { Text("${downloadTasks.size}") }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            Icons.Rounded.Checklist,
+                            contentDescription = "Tác vụ",
+                            tint = if (isTaskDrawerOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+                IconButton(onClick = { navigateTo(ZalithRoute.SETTINGS) }) {
+                    Icon(
+                        Icons.Rounded.Settings,
+                        contentDescription = "Cài đặt",
+                        tint = if (currentRoute == ZalithRoute.SETTINGS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Crossfade(targetState = currentRoute, label = "main_screen_crossfade") { route ->
+                    when (route) {
+                        ZalithRoute.HOME -> HomeScreen(
+                            dockedSide = uiPrefs.actionMenuSide,
+                            selectedProfileName = selectedProfileName,
+                            selectedVersion = selectedVersion,
+                            selectedAccount = selectedAccount,
+                            versions = versions,
+                            renderers = renderers,
+                            settings = settings,
+                            rendererLabel = rendererLabel,
+                            dataRootPath = repository.dataRootPath,
+                            onSelectVersion = { repository.selectVersion(it) },
+                            onSelectRenderer = { id -> repository.updateGlobalSetting { renderer = id } },
+                            onLaunch = { repository.launchSelectedGame(context) },
+                            onLaunchVersion = { id ->
+                                repository.selectVersion(id)
+                                repository.launchSelectedGame(context)
+                            },
+                            onOpenVersionSettings = { id ->
+                                pendingVersionSettingsId = id
+                                navigateTo(ZalithRoute.VERSIONS)
+                            },
+                            onOpenVersions = { navigateTo(ZalithRoute.VERSIONS) },
+                            onOpenDownload = { navigateTo(ZalithRoute.DOWNLOAD) },
+                            onOpenAccounts = { navigateTo(ZalithRoute.ACCOUNTS) },
+                            onOpenMultiplayer = { navigateTo(ZalithRoute.MULTIPLAYER) },
+                            onOpenSettings = { navigateTo(ZalithRoute.SETTINGS) },
+                            onOpenControllerEditor = { repository.openControllerEditor(context) }
+                        )
 
-            IconButton(onClick = onOpenClassicFcl) {
-                Icon(
-                    imageVector = Icons.Rounded.Apps,
-                    contentDescription = "Mở FCL gốc",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                        ZalithRoute.VERSIONS -> VersionsScreen(
+                            repository = repository,
+                            profiles = profiles,
+                            versions = versions,
+                            renderers = renderers,
+                            drivers = drivers,
+                            javaVersions = javaVersions,
+                            initialVersionSettingsId = pendingVersionSettingsId,
+                            onClearInitialVersionSettings = { pendingVersionSettingsId = null },
+                            onSelectVersion = { repository.selectVersion(it) },
+                            onLaunchVersion = { id ->
+                                repository.selectVersion(id)
+                                repository.launchSelectedGame(context)
+                            },
+                            onRefresh = { repository.refreshVersionsAsync() },
+                            onOpenDownload = { navigateTo(ZalithRoute.DOWNLOAD) }
+                        )
+
+                        ZalithRoute.DOWNLOAD -> DownloadScreen(
+                            repository = repository,
+                            selectedVersionName = selectedVersion
+                        )
+
+                        ZalithRoute.ACCOUNTS -> AccountsScreen(
+                            accounts = accounts,
+                            authlibServers = authlibServers,
+                            oauthState = oauthState,
+                            onSelectAccount = { repository.selectAccount(it) },
+                            onAddOfflineAccount = { repository.addOfflineAccount(it) },
+                            onRemoveAccount = { repository.removeAccount(it) },
+                            onStartMicrosoftLogin = { repository.startMicrosoftOAuthLogin() },
+                            onDismissOAuth = { repository.dismissOAuthState() },
+                            onAddAuthlibServer = { repository.addAuthlibServer(it) },
+                            onRemoveAuthlibServer = { repository.removeAuthlibServer(it) }
+                        )
+
+                        ZalithRoute.MULTIPLAYER -> MultiplayerScreen(
+                            playerName = selectedAccount?.username
+                        )
+
+                        ZalithRoute.LOGS -> LogViewScreen(repository = repository)
+
+                        ZalithRoute.SETTINGS -> SettingsScreen(
+                            settings = settings,
+                            downloadSettings = downloadSettings,
+                            profiles = profiles,
+                            renderers = renderers,
+                            drivers = drivers,
+                            controllers = controllers,
+                            javaVersions = javaVersions,
+                            plugins = plugins,
+                            uiPrefs = uiPrefs,
+                            onUpdateGlobalSetting = { repository.updateGlobalSetting(it) },
+                            onUpdateDownloadSettings = { vSrc, fSrc, auto, threads ->
+                                repository.updateDownloadSettings(vSrc, fSrc, auto, threads)
+                            },
+                            onSelectProfile = { repository.selectProfile(it.raw) },
+                            onSetPluginEnabled = { pkg, enabled -> repository.setPluginEnabled(pkg, enabled) },
+                            onRefreshPlugins = { repository.refreshPlugins() },
+                            onRemoveJava = { repository.removeJava(it) },
+                            onUpdateUiPrefs = { repository.updateUiPrefs(it) },
+                            onOpenControllerEditor = { repository.openControllerEditor(context) },
+                            onOpenShell = { repository.openShellActivity(context) },
+                            onOpenLogs = { navigateTo(ZalithRoute.LOGS) }
+                        )
+                    }
+                }
+
+                // Slide-in Task Drawer (mirrors Zalith2 TaskMenu backed by FCL DownloadManager)
+                AnimatedVisibility(
+                    visible = isTaskDrawerOpen,
+                    enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+                    exit = slideOutHorizontally(targetOffsetX = { -it }) + fadeOut(),
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.34f)
+                        .align(Alignment.CenterStart)
+                        .padding(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 6.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Tác vụ nền (${downloadTasks.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                IconButton(onClick = { isTaskDrawerOpen = false }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Đóng")
+                                }
+                            }
+                            if (downloadProgress in 0f..1f) {
+                                LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
+                            }
+                            if (downloadTasks.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("Không có tác vụ đang chạy", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(downloadTasks, key = { it.id }) { info ->
+                                        Card(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { if (info.ready) info.installAction?.run() },
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(info.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(if (info.ready) "Sẵn sàng - nhấn để cài" else "Đang tải...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                                }
+                                                IconButton(onClick = { info.executor.cancel() }) {
+                                                    Icon(Icons.Rounded.Close, contentDescription = "Hủy", modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

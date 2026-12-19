@@ -1,31 +1,41 @@
 package com.zalithfcl
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.tungsten.fcl.game.LauncherHelper
 import com.tungsten.fcl.setting.Profiles
+import com.tungsten.fcllibrary.component.FCLActivity
 import com.zalithfcl.bridge.FclBridgeRepository
 import com.zalithfcl.ui.ZalithMainScreen
+import com.zalithfcl.ui.ZalithRoute
 import com.zalithfcl.ui.theme.ZalithFclTheme
 import kotlinx.coroutines.launch
 
 /**
- * Entry launcher Activity presenting the Zalith Launcher 2 Jetpack Compose UI
- * directly backed by Fold Craft Launcher's untouched core & JVMActivity engine.
+ * Sole launcher entry Activity after SplashActivity.
+ * Extends FCLActivity solely for non-UI infrastructure (FileBrowserLauncher,
+ * Terracotta.initialize, fullscreen/locale), while rendering 100% Zalith Launcher 2
+ * Jetpack Compose UI and launching games through FCL's untouched JVMActivity engine.
  */
-class ZalithMainActivity : ComponentActivity() {
+class ZalithMainActivity : FCLActivity() {
 
     private lateinit var repository: FclBridgeRepository
+    private val requestedRoute = mutableStateOf<ZalithRoute?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         repository = FclBridgeRepository(this)
+
+        LauncherHelper.onOpenModLoaderInstaller = {
+            requestedRoute.value = ZalithRoute.DOWNLOAD
+        }
 
         lifecycleScope.launch {
             Profiles.versionsRefreshed.collect {
@@ -46,7 +56,11 @@ class ZalithMainActivity : ComponentActivity() {
                 colorTheme = prefs.colorTheme,
                 darkTheme = darkTheme
             ) {
-                ZalithMainScreen(repository = repository)
+                ZalithMainScreen(
+                    repository = repository,
+                    requestedRoute = requestedRoute.value,
+                    onClearRequestedRoute = { requestedRoute.value = null }
+                )
             }
         }
     }
@@ -56,5 +70,10 @@ class ZalithMainActivity : ComponentActivity() {
         if (::repository.isInitialized) {
             repository.refreshAll()
         }
+    }
+
+    override fun onDestroy() {
+        LauncherHelper.onOpenModLoaderInstaller = null
+        super.onDestroy()
     }
 }

@@ -1,38 +1,71 @@
 package com.zalithfcl.bridge
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import com.mio.JavaManager
 import com.mio.data.Renderer
+import com.mio.download.DownloadManager
+import com.mio.download.DownloadTaskInfo
 import com.mio.manager.RendererManager
+import com.mio.plugin.DriverPlugin
+import com.mio.plugin.PluginManager
 import com.tungsten.fcl.activity.ControllerActivity
-import com.tungsten.fcl.activity.MainActivity
+import com.tungsten.fcl.activity.ShellActivity
 import com.tungsten.fcl.game.LauncherHelper
+import com.tungsten.fcl.game.OAuthServer
 import com.tungsten.fcl.setting.Accounts
+import com.tungsten.fcl.setting.ConfigHolder
+import com.tungsten.fcl.setting.Controller
+import com.tungsten.fcl.setting.Controllers
+import com.tungsten.fcl.setting.DownloadSource
 import com.tungsten.fcl.setting.Profile
 import com.tungsten.fcl.setting.Profiles
 import com.tungsten.fcl.setting.VersionSetting
+import com.tungsten.fcl.ui.TaskDialog
+import com.tungsten.fcl.util.TaskCancellationAction
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fclcore.auth.Account
+import com.tungsten.fclcore.auth.CharacterSelector
+import com.tungsten.fclcore.auth.authlibinjector.AuthlibInjectorAccount
+import com.tungsten.fclcore.auth.authlibinjector.AuthlibInjectorServer
 import com.tungsten.fclcore.auth.microsoft.MicrosoftAccount
 import com.tungsten.fclcore.auth.offline.OfflineAccount
+import com.tungsten.fclcore.download.ComponentRemoteVersion
+import com.tungsten.fclcore.download.game.GameRemoteVersion
+import com.tungsten.fclcore.game.GameComponentType
 import com.tungsten.fclcore.game.JavaVersion
 import com.tungsten.fclcore.game.Version
+import com.tungsten.fclcore.mod.LocalModFile
+import com.tungsten.fclcore.task.Schedulers
+import com.tungsten.fclcore.task.Task
+import com.tungsten.fclcore.task.TaskExecutor
+import com.tungsten.fclcore.task.TaskListener
 import com.tungsten.fclcore.util.platform.MemoryUtils
+import com.tungsten.fcllibrary.browser.FileBrowser
+import com.tungsten.fcllibrary.browser.options.LibMode
+import com.tungsten.fcllibrary.browser.options.SelectionMode
+import com.tungsten.fcllibrary.component.FCLActivity
 import com.zalithfcl.ui.theme.ActionMenuSide
 import com.zalithfcl.ui.theme.ColorThemeType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import java.util.function.Consumer
 
 data class UiPreferences(
     val colorTheme: ColorThemeType = ColorThemeType.GLACIER,
     val darkTheme: Boolean = true,
     val followSystemTheme: Boolean = true,
-    val actionMenuSide: ActionMenuSide = ActionMenuSide.LEFT
+    val actionMenuSide: ActionMenuSide = ActionMenuSide.RIGHT,
+    val backgroundOpacity: Int = 92,
+    val autoExitLauncher: Boolean = false
 )
 
 data class AccountSummary(
@@ -48,39 +81,112 @@ data class VersionSummary(
     val gameVersion: String,
     val isSelected: Boolean,
     val isIsolated: Boolean,
+    val usesGlobal: Boolean,
+    val rendererOverride: String?,
+    val runDir: String,
     val raw: Version
+)
+
+data class ProfileSummary(
+    val name: String,
+    val gameDir: String,
+    val isSelected: Boolean,
+    val raw: Profile
+)
+
+data class PluginSummary(
+    val packageName: String,
+    val label: String,
+    val versionName: String,
+    val typesLabel: String,
+    val enabled: Boolean
+)
+
+data class AuthlibServerSummary(
+    val url: String,
+    val name: String,
+    val raw: AuthlibInjectorServer
 )
 
 data class RuntimeSettingsSnapshot(
     val maxMemoryMb: Int,
+    val minMemoryMb: Int,
     val totalMemoryMb: Int,
     val autoMemory: Boolean,
     val rendererId: String,
+    val driverName: String,
+    val graphicsBackend: String,
+    val vkDriverSystem: Boolean,
     val javaName: String,
     val javaArgs: String,
+    val minecraftArgs: String,
+    val serverIp: String,
+    val controllerId: String,
     val isolateGameDir: Boolean,
     val notCheckGame: Boolean,
     val notCheckJVM: Boolean,
+    val notCheckMod: Boolean,
+    val notCheckVulkan: Boolean,
+    val notRestoreModpack: Boolean,
     val debugLog: Boolean
 )
 
+data class DownloadSettingsSnapshot(
+    val versionListSource: DownloadSource,
+    val fileDownloadSource: DownloadSource,
+    val autoDownloadThreads: Boolean,
+    val downloadThreads: Int
+)
+
+data class RemoteGameVersionItem(
+    val id: String,
+    val type: ComponentRemoteVersion.Type,
+    val raw: GameRemoteVersion
+)
+
+data class LocalModSummary(
+    val fileName: String,
+    val name: String,
+    val version: String,
+    val author: String,
+    val isActive: Boolean,
+    val raw: LocalModFile
+)
+
+data class OAuthLoginState(
+    val inProgress: Boolean = false,
+    val userCode: String? = null,
+    val verificationUri: String? = null,
+    val browserUrl: String? = null,
+    val message: String? = null,
+    val error: String? = null
+)
+
 /**
- * Clean reactive bridge connecting the Zalith 2 Jetpack Compose UI layer
- * directly to Fold Craft Launcher's untouched backend (FCLCore, FCLauncher,
- * LauncherHelper, JVMActivity, RendererManager, JavaManager).
+ * Pure Kotlin reactive bridge connecting the 100% Zalith Launcher 2 Jetpack Compose UI
+ * directly to Fold Craft Launcher's untouched engine (FCLCore, FCLauncher, LauncherHelper,
+ * JVMActivity, RendererManager, DriverPlugin, PluginManager, JavaManager, Controllers, DownloadManager).
+ * No old FCL launcher UI (MainActivity / UIManager) is referenced anywhere.
  */
 class FclBridgeRepository(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("zalith_fcl_ui_prefs", Context.MODE_PRIVATE)
+    private val launcherPrefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
     private val _uiPrefs = MutableStateFlow(loadUiPrefs())
     val uiPrefs: StateFlow<UiPreferences> = _uiPrefs.asStateFlow()
+
+    private val _profiles = MutableStateFlow<List<ProfileSummary>>(emptyList())
+    val profiles: StateFlow<List<ProfileSummary>> = _profiles.asStateFlow()
 
     private val _versions = MutableStateFlow<List<VersionSummary>>(emptyList())
     val versions: StateFlow<List<VersionSummary>> = _versions.asStateFlow()
 
     private val _accounts = MutableStateFlow<List<AccountSummary>>(emptyList())
     val accounts: StateFlow<List<AccountSummary>> = _accounts.asStateFlow()
+
+    private val _authlibServers = MutableStateFlow<List<AuthlibServerSummary>>(emptyList())
+    val authlibServers: StateFlow<List<AuthlibServerSummary>> = _authlibServers.asStateFlow()
 
     private val _selectedProfileName = MutableStateFlow("")
     val selectedProfileName: StateFlow<String> = _selectedProfileName.asStateFlow()
@@ -94,17 +200,35 @@ class FclBridgeRepository(private val context: Context) {
     private val _renderers = MutableStateFlow<List<Renderer>>(emptyList())
     val renderers: StateFlow<List<Renderer>> = _renderers.asStateFlow()
 
+    private val _drivers = MutableStateFlow<List<DriverPlugin.Driver>>(emptyList())
+    val drivers: StateFlow<List<DriverPlugin.Driver>> = _drivers.asStateFlow()
+
+    private val _controllers = MutableStateFlow<List<Controller>>(emptyList())
+    val controllers: StateFlow<List<Controller>> = _controllers.asStateFlow()
+
     private val _javaVersions = MutableStateFlow<List<JavaVersion>>(emptyList())
     val javaVersions: StateFlow<List<JavaVersion>> = _javaVersions.asStateFlow()
 
-    private val _settings = MutableStateFlow(readSettingsSnapshot())
+    private val _plugins = MutableStateFlow<List<PluginSummary>>(emptyList())
+    val plugins: StateFlow<List<PluginSummary>> = _plugins.asStateFlow()
+
+    private val _settings = MutableStateFlow(readSettingsSnapshot(null))
     val settings: StateFlow<RuntimeSettingsSnapshot> = _settings.asStateFlow()
 
-    private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+    private val _downloadSettings = MutableStateFlow(readDownloadSettings())
+    val downloadSettings: StateFlow<DownloadSettingsSnapshot> = _downloadSettings.asStateFlow()
+
+    private val _oauthState = MutableStateFlow(OAuthLoginState())
+    val oauthState: StateFlow<OAuthLoginState> = _oauthState.asStateFlow()
+
+    val downloadTasks: StateFlow<List<DownloadTaskInfo>> = DownloadManager.tasks
+    val downloadProgress: StateFlow<Float> = DownloadManager.progress
 
     val dataRootPath: String
         get() = FCLPath.SHARED_COMMON_DIR ?: FCLPath.PRIVATE_COMMON_DIR ?: ""
+
+    private var deviceCodeConsumer: Consumer<OAuthServer.GrantDeviceCodeEvent>? = null
+    private var openBrowserConsumer: Consumer<OAuthServer.OpenBrowserEvent>? = null
 
     init {
         refreshAll()
@@ -113,13 +237,15 @@ class FclBridgeRepository(private val context: Context) {
     private fun loadUiPrefs(): UiPreferences {
         val themeName = prefs.getString("color_theme", ColorThemeType.GLACIER.name)
         val theme = ColorThemeType.entries.find { it.name == themeName } ?: ColorThemeType.GLACIER
-        val sideName = prefs.getString("action_menu_side", ActionMenuSide.LEFT.name)
-        val side = ActionMenuSide.entries.find { it.name == sideName } ?: ActionMenuSide.LEFT
+        val sideName = prefs.getString("action_menu_side", ActionMenuSide.RIGHT.name)
+        val side = ActionMenuSide.entries.find { it.name == sideName } ?: ActionMenuSide.RIGHT
         return UiPreferences(
             colorTheme = theme,
             darkTheme = prefs.getBoolean("dark_theme", true),
             followSystemTheme = prefs.getBoolean("follow_system_theme", true),
-            actionMenuSide = side
+            actionMenuSide = side,
+            backgroundOpacity = prefs.getInt("background_opacity", 92),
+            autoExitLauncher = launcherPrefs.getBoolean("autoExitLauncher", false)
         )
     }
 
@@ -131,6 +257,10 @@ class FclBridgeRepository(private val context: Context) {
             .putBoolean("dark_theme", updated.darkTheme)
             .putBoolean("follow_system_theme", updated.followSystemTheme)
             .putString("action_menu_side", updated.actionMenuSide.name)
+            .putInt("background_opacity", updated.backgroundOpacity)
+            .apply()
+        launcherPrefs.edit()
+            .putBoolean("autoExitLauncher", updated.autoExitLauncher)
             .apply()
     }
 
@@ -142,6 +272,15 @@ class FclBridgeRepository(private val context: Context) {
         runCatching {
             val profile = currentProfile()
             _selectedProfileName.value = profile.name
+            _profiles.value = Profiles.profiles.map { p ->
+                ProfileSummary(
+                    name = p.name,
+                    gameDir = p.gameDir.absolutePath,
+                    isSelected = p === profile,
+                    raw = p
+                )
+            }
+
             val selectedVer = profile.selectedVersion
             _selectedVersionName.value = selectedVer
 
@@ -153,6 +292,9 @@ class FclBridgeRepository(private val context: Context) {
                     gameVersion = profile.repository.getGameVersion(ver).orElse(ver.id),
                     isSelected = ver.id == selectedVer,
                     isIsolated = verSetting?.isIsolateGameDir ?: true,
+                    usesGlobal = verSetting?.isUsesGlobal ?: true,
+                    rendererOverride = profile.getRendererOverride(ver.id),
+                    runDir = profile.repository.getRunDirectory(ver.id).absolutePath,
                     raw = ver
                 )
             }
@@ -165,7 +307,8 @@ class FclBridgeRepository(private val context: Context) {
                     typeLabel = when (acc) {
                         is MicrosoftAccount -> "Microsoft"
                         is OfflineAccount -> "Offline"
-                        else -> "Authlib / Custom"
+                        is AuthlibInjectorAccount -> "Authlib: ${acc.server?.name ?: "Custom"}"
+                        else -> "Custom"
                     },
                     isSelected = acc === selectedAcc || acc.identifier == selectedAcc?.identifier,
                     raw = acc
@@ -174,28 +317,179 @@ class FclBridgeRepository(private val context: Context) {
             _accounts.value = mappedAccounts
             _selectedAccount.value = mappedAccounts.firstOrNull { it.isSelected }
 
-            _renderers.value = RendererManager.rendererList.toList()
-            _javaVersions.value = JavaManager.javaList.toList()
-            _settings.value = readSettingsSnapshot()
-        }.onFailure { err ->
-            _statusMessage.value = "Lỗi tải dữ liệu FCL: ${err.message}"
+            _authlibServers.value = runCatching {
+                ConfigHolder.config().authlibInjectorServers.map { s ->
+                    AuthlibServerSummary(url = s.url, name = s.name ?: s.url, raw = s)
+                }
+            }.getOrDefault(emptyList())
+
+            _renderers.value = runCatching { RendererManager.rendererList.toList() }.getOrDefault(emptyList())
+            _drivers.value = runCatching { DriverPlugin.driverList.toList() }.getOrDefault(emptyList())
+            _controllers.value = runCatching {
+                if (Controllers.isInitialized()) Controllers.getControllers().toList() else emptyList()
+            }.getOrDefault(emptyList())
+            _javaVersions.value = runCatching { JavaManager.javaList.toList() }.getOrDefault(emptyList())
+            _plugins.value = runCatching {
+                PluginManager.allApps(context).map { app ->
+                    PluginSummary(
+                        packageName = app.packageName,
+                        label = app.label,
+                        versionName = app.versionName ?: "-",
+                        typesLabel = app.types.joinToString(", ") { it.name },
+                        enabled = PluginManager.isEnabled(context, app.packageName)
+                    )
+                }
+            }.getOrDefault(emptyList())
+
+            _settings.value = readSettingsSnapshot(null)
+            _downloadSettings.value = readDownloadSettings()
         }
     }
 
+    // ---- Profiles ----
+    fun selectProfile(profile: Profile) {
+        Profiles.setSelectedProfile(profile)
+        refreshAll()
+        toast("Đã chuyển thư mục game: ${profile.name}")
+    }
+
+    fun addProfile(name: String, dirPath: String): Boolean {
+        val cleanName = name.trim()
+        val cleanPath = dirPath.trim()
+        if (cleanName.isEmpty() || cleanPath.isEmpty()) {
+            toast("Vui lòng nhập đủ tên và đường dẫn")
+            return false
+        }
+        val dir = File(cleanPath)
+        if (!dir.exists() && !dir.mkdirs()) {
+            toast("Không thể tạo thư mục: $cleanPath")
+            return false
+        }
+        return runCatching {
+            val profile = Profile(cleanName, dir)
+            Profiles.addProfile(profile)
+            Profiles.setSelectedProfile(profile)
+            refreshAll()
+            toast("Đã thêm Profile: $cleanName")
+            true
+        }.getOrElse {
+            toast("Lỗi thêm Profile: ${it.message}")
+            false
+        }
+    }
+
+    fun removeProfile(profile: Profile) {
+        if (Profiles.profiles.size <= 1) {
+            toast("Phải giữ lại ít nhất 1 Profile")
+            return
+        }
+        Profiles.removeProfile(profile)
+        refreshAll()
+        toast("Đã xóa Profile: ${profile.name}")
+    }
+
+    fun pickDirectory(activity: FCLActivity, onPicked: (String) -> Unit) {
+        activity.fileLauncher.launchSingleSelection(null, null, true) { files ->
+            val selected = files?.firstOrNull()?.path
+            if (!selected.isNullOrBlank()) {
+                onPicked(selected)
+            }
+        }
+    }
+
+    // ---- Versions & Mods ----
     fun refreshVersionsAsync() {
         runCatching {
             currentProfile().repository.refreshVersionsAsync().start()
-            _statusMessage.value = "Đang làm mới danh sách phiên bản..."
+            toast("Đang làm mới danh sách phiên bản...")
         }
     }
 
     fun selectVersion(versionId: String) {
-        val profile = currentProfile()
-        profile.selectedVersion = versionId
+        currentProfile().selectedVersion = versionId
         refreshAll()
         toast("Đã chọn phiên bản: $versionId")
     }
 
+    fun renameVersion(from: String, to: String): Boolean {
+        val clean = to.trim()
+        if (clean.isEmpty() || clean == from) return false
+        val ok = runCatching { currentProfile().repository.renameVersion(from, clean) }.getOrDefault(false)
+        if (ok) {
+            if (currentProfile().selectedVersion == from) {
+                currentProfile().selectedVersion = clean
+            }
+            refreshAll()
+            toast("Đã đổi tên thành: $clean")
+        } else {
+            toast("Không thể đổi tên phiên bản")
+        }
+        return ok
+    }
+
+    fun deleteVersion(versionId: String) {
+        val ok = runCatching { currentProfile().repository.removeVersionFromDisk(versionId) }.getOrDefault(false)
+        if (ok) {
+            refreshVersionsAsync()
+            refreshAll()
+            toast("Đã xóa phiên bản: $versionId")
+        } else {
+            toast("Không thể xóa phiên bản: $versionId")
+        }
+    }
+
+    fun setVersionRendererOverride(versionId: String, rendererId: String?) {
+        currentProfile().setRendererOverride(versionId, rendererId)
+        refreshAll()
+    }
+
+    fun readVersionSettings(versionId: String): RuntimeSettingsSnapshot {
+        val vs = runCatching { currentProfile().getVersionSetting(versionId) }.getOrNull()
+        return readSettingsSnapshot(vs)
+    }
+
+    fun updateVersionSetting(versionId: String, block: VersionSetting.() -> Unit) {
+        runCatching {
+            currentProfile().getVersionSetting(versionId).block()
+            refreshAll()
+        }.onFailure {
+            toast("Lỗi lưu cài đặt phiên bản: ${it.message}")
+        }
+    }
+
+    suspend fun loadModsForVersion(versionId: String): List<LocalModSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val manager = currentProfile().repository.getModManager(versionId)
+            manager.refreshMods()
+            manager.mods.map { mod ->
+                LocalModSummary(
+                    fileName = mod.fileName ?: "-",
+                    name = mod.name ?: mod.fileName ?: "-",
+                    version = mod.version ?: "",
+                    author = mod.authors ?: "",
+                    isActive = mod.isActive,
+                    raw = mod
+                )
+            }.sortedBy { it.name.lowercase() }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun toggleMod(versionId: String, mod: LocalModSummary) = withContext(Dispatchers.IO) {
+        runCatching {
+            mod.raw.setActive(!mod.isActive)
+        }
+    }
+
+    suspend fun deleteMod(versionId: String, mod: LocalModSummary) = withContext(Dispatchers.IO) {
+        runCatching {
+            currentProfile().repository.getModManager(versionId).removeMods(mod.raw)
+        }
+    }
+
+    fun getRunDirForVersion(versionId: String): File =
+        currentProfile().repository.getRunDirectory(versionId)
+
+    // ---- Accounts & Microsoft OAuth ----
     fun selectAccount(account: Account) {
         Accounts.setSelectedAccount(account)
         refreshAll()
@@ -216,8 +510,8 @@ class FclBridgeRepository(private val context: Context) {
             refreshAll()
             toast("Đã thêm tài khoản Offline: $clean")
             true
-        }.getOrElse { err ->
-            toast("Không thể thêm tài khoản: ${err.message}")
+        }.getOrElse {
+            toast("Không thể thêm tài khoản: ${it.message}")
             false
         }
     }
@@ -228,19 +522,119 @@ class FclBridgeRepository(private val context: Context) {
         toast("Đã xóa tài khoản: ${account.username}")
     }
 
-    private fun readSettingsSnapshot(): RuntimeSettingsSnapshot {
+    fun startMicrosoftOAuthLogin() {
+        clearOAuthListeners()
+        _oauthState.value = OAuthLoginState(inProgress = true, message = "Đang khởi tạo đăng nhập Microsoft...")
+
+        val devConsumer = Consumer<OAuthServer.GrantDeviceCodeEvent> { event ->
+            _oauthState.value = _oauthState.value.copy(
+                userCode = event.userCode,
+                verificationUri = event.verificationUri,
+                message = "Nhập mã bên dưới trên trang Microsoft để xác nhận"
+            )
+        }
+        val urlConsumer = Consumer<OAuthServer.OpenBrowserEvent> { event ->
+            _oauthState.value = _oauthState.value.copy(
+                browserUrl = event.url,
+                message = "Đang mở trình duyệt xác thực Microsoft..."
+            )
+        }
+        deviceCodeConsumer = devConsumer
+        openBrowserConsumer = urlConsumer
+        Accounts.OAUTH_CALLBACK.onGrantDeviceCode.register(devConsumer)
+        Accounts.OAUTH_CALLBACK.onOpenBrowser.register(urlConsumer)
+
+        Task.supplyAsync {
+            Accounts.FACTORY_MICROSOFT.create(
+                CharacterSelector { _, profiles -> profiles.first() },
+                null,
+                null,
+                null,
+                null
+            )
+        }.whenComplete(
+            Schedulers.androidUIThread(),
+            Task.FinalizedCallbackWithResult<MicrosoftAccount> { account, exception ->
+                clearOAuthListeners()
+                if (exception == null && account != null) {
+                    Accounts.addAccount(account)
+                    Accounts.setSelectedAccount(account)
+                    refreshAll()
+                    _oauthState.value = OAuthLoginState(inProgress = false, message = "Đăng nhập thành công: ${account.username}")
+                    toast("Đã thêm tài khoản Microsoft: ${account.username}")
+                } else {
+                    _oauthState.value = OAuthLoginState(
+                        inProgress = false,
+                        error = exception?.message ?: "Đăng nhập bị hủy hoặc thất bại"
+                    )
+                }
+            }
+        ).start()
+    }
+
+    fun dismissOAuthState() {
+        clearOAuthListeners()
+        _oauthState.value = OAuthLoginState()
+    }
+
+    private fun clearOAuthListeners() {
+        deviceCodeConsumer?.let { Accounts.OAUTH_CALLBACK.onGrantDeviceCode.unregister(it) }
+        openBrowserConsumer?.let { Accounts.OAUTH_CALLBACK.onOpenBrowser.unregister(it) }
+        deviceCodeConsumer = null
+        openBrowserConsumer = null
+    }
+
+    suspend fun addAuthlibServer(url: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = url.trim()
+        if (clean.isEmpty()) return@withContext false
+        runCatching {
+            val server = AuthlibInjectorServer.locateServer(clean)
+            withContext(Dispatchers.Main) {
+                val list = ConfigHolder.config().authlibInjectorServers
+                if (list.none { it.url == server.url }) {
+                    list.add(server)
+                }
+                refreshAll()
+                toast("Đã thêm máy chủ Authlib: ${server.name ?: server.url}")
+            }
+            true
+        }.getOrElse {
+            withContext(Dispatchers.Main) {
+                toast("Lỗi máy chủ Authlib: ${it.message}")
+            }
+            false
+        }
+    }
+
+    fun removeAuthlibServer(server: AuthlibInjectorServer) {
+        ConfigHolder.config().authlibInjectorServers.remove(server)
+        refreshAll()
+    }
+
+    // ---- Settings ----
+    private fun readSettingsSnapshot(settingOverride: VersionSetting?): RuntimeSettingsSnapshot {
         val total = runCatching { MemoryUtils.getTotalDeviceMemory(context) }.getOrDefault(4096)
-        val setting = runCatching { currentGlobalSetting() }.getOrNull()
+        val setting = settingOverride ?: runCatching { currentGlobalSetting() }.getOrNull()
         return RuntimeSettingsSnapshot(
             maxMemoryMb = setting?.maxMemory ?: MemoryUtils.findBestRAMAllocation(context),
+            minMemoryMb = setting?.minMemory ?: 0,
             totalMemoryMb = total,
             autoMemory = setting?.isAutoMemory ?: true,
             rendererId = setting?.renderer ?: Renderer.ID_NGGL4ES,
+            driverName = setting?.driver ?: "Turnip",
+            graphicsBackend = setting?.graphicsBackend ?: "default",
+            vkDriverSystem = setting?.isVKDriverSystem ?: false,
             javaName = setting?.java ?: "Auto",
             javaArgs = setting?.javaArgs ?: "",
+            minecraftArgs = setting?.minecraftArgs ?: "",
+            serverIp = setting?.serverIp ?: "",
+            controllerId = setting?.controller ?: "00000000",
             isolateGameDir = setting?.isIsolateGameDir ?: true,
             notCheckGame = setting?.isNotCheckGame ?: false,
             notCheckJVM = setting?.isNotCheckJVM ?: false,
+            notCheckMod = setting?.isNotCheckMod ?: false,
+            notCheckVulkan = setting?.isNotCheckVulkan ?: false,
+            notRestoreModpack = setting?.isNotRestoreModpack ?: false,
             debugLog = setting?.isDebugLog ?: false
         )
     }
@@ -248,12 +642,114 @@ class FclBridgeRepository(private val context: Context) {
     fun updateGlobalSetting(block: VersionSetting.() -> Unit) {
         runCatching {
             currentGlobalSetting().block()
-            _settings.value = readSettingsSnapshot()
-        }.onFailure { err ->
-            toast("Lỗi lưu cài đặt: ${err.message}")
+            _settings.value = readSettingsSnapshot(null)
+        }.onFailure {
+            toast("Lỗi lưu cài đặt: ${it.message}")
         }
     }
 
+    private fun readDownloadSettings(): DownloadSettingsSnapshot = runCatching {
+        val cfg = ConfigHolder.config()
+        DownloadSettingsSnapshot(
+            versionListSource = runCatching { DownloadSource.valueOf(cfg.versionListSource) }.getOrDefault(DownloadSource.DEFAULT),
+            fileDownloadSource = runCatching { DownloadSource.valueOf(cfg.fileDownloadSource) }.getOrDefault(DownloadSource.DEFAULT),
+            autoDownloadThreads = cfg.autoDownloadThreads,
+            downloadThreads = cfg.downloadThreads
+        )
+    }.getOrDefault(DownloadSettingsSnapshot(DownloadSource.DEFAULT, DownloadSource.DEFAULT, true, 64))
+
+    fun updateDownloadSettings(
+        versionListSource: DownloadSource? = null,
+        fileDownloadSource: DownloadSource? = null,
+        autoThreads: Boolean? = null,
+        threads: Int? = null
+    ) {
+        runCatching {
+            val cfg = ConfigHolder.config()
+            versionListSource?.let { cfg.versionListSource = it.name }
+            fileDownloadSource?.let { cfg.fileDownloadSource = it.name }
+            autoThreads?.let { cfg.autoDownloadThreads = it }
+            threads?.let { cfg.downloadThreads = it }
+            _downloadSettings.value = readDownloadSettings()
+        }
+    }
+
+    // ---- Plugins & Java ----
+    fun setPluginEnabled(packageName: String, enabled: Boolean) {
+        PluginManager.setEnabled(context, packageName, enabled)
+        PluginManager.refreshAll(context)
+        refreshAll()
+    }
+
+    fun refreshPlugins() {
+        PluginManager.refreshAll(context)
+        refreshAll()
+        toast("Đã làm mới danh sách Plugin & Renderer")
+    }
+
+    fun removeJava(name: String) {
+        if (name == "Auto") return
+        JavaManager.remove(name)
+        refreshAll()
+        toast("Đã xóa Java: $name")
+    }
+
+    // ---- Real FCL Game Version Downloader ----
+    fun fetchRemoteGameVersions(onResult: (Result<List<RemoteGameVersionItem>>) -> Unit) {
+        val list = currentProfile().dependency.getVersionList(GameComponentType.GAME)
+        list.refreshAsync().whenComplete(
+            Schedulers.androidUIThread(),
+            Task.FinalizedCallback { exception ->
+                if (exception != null) {
+                    onResult(Result.failure(exception))
+                } else {
+                    val items = list.getVersions("").mapNotNull { rv ->
+                        val grv = rv as? GameRemoteVersion ?: return@mapNotNull null
+                        RemoteGameVersionItem(id = grv.gameVersion, type = grv.versionType, raw = grv)
+                    }
+                    onResult(Result.success(items))
+                }
+            }
+        ).start()
+    }
+
+    fun installGameVersion(
+        activityContext: Context,
+        instanceName: String,
+        gameVersion: String,
+        onComplete: (Boolean, String?) -> Unit
+    ) {
+        val cleanName = instanceName.trim().ifEmpty { gameVersion }
+        val task = currentProfile().dependency.gameBuilder()
+            .name(cleanName)
+            .gameVersion(gameVersion)
+            .buildAsync()
+        val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
+        val executor = task.executor()
+        dialog.setTitle("Đang cài Minecraft $gameVersion")
+        dialog.setExecutor(executor, true)
+        executor.addTaskListener(object : TaskListener() {
+            override fun onStop(success: Boolean, taskExecutor: TaskExecutor) {
+                Schedulers.androidUIThread().execute {
+                    if (success) {
+                        currentProfile().selectedVersion = cleanName
+                        refreshVersionsAsync()
+                        refreshAll()
+                        toast("Đã cài xong: $cleanName")
+                        onComplete(true, null)
+                    } else {
+                        val err = taskExecutor.exception?.message ?: "Cài đặt thất bại"
+                        toast(err)
+                        onComplete(false, err)
+                    }
+                }
+            }
+        })
+        dialog.show()
+        executor.start()
+    }
+
+    // ---- Launch & Native Tools ----
     fun launchSelectedGame(activityContext: Context) {
         val profile = currentProfile()
         val version = profile.selectedVersion
@@ -264,25 +760,35 @@ class FclBridgeRepository(private val context: Context) {
             return
         }
         if (version.isNullOrBlank()) {
-            toast("Chưa có phiên bản nào được chọn. Hãy mở Tải về để cài game.")
+            toast("Chưa có phiên bản nào được chọn. Hãy vào mục Tải về để cài game.")
             return
         }
 
-        // Launch directly through FCL's native LauncherHelper -> JVMActivity pipeline
-        // ensuring 100% identical in-game FPS and renderer behavior to Fold Craft Launcher.
+        // Launch directly through FCL's untouched LauncherHelper -> JVMActivity pipeline
+        // guaranteeing 100% identical in-game FPS and renderer behavior to Fold Craft Launcher.
         LauncherHelper(activityContext, profile, account, version).launch()
     }
 
-    fun openClassicFclMain(activityContext: Context) {
-        activityContext.startActivity(Intent(activityContext, MainActivity::class.java))
-    }
-
-    fun openFclControllerEditor(activityContext: Context) {
+    fun openControllerEditor(activityContext: Context) {
         activityContext.startActivity(Intent(activityContext, ControllerActivity::class.java))
     }
 
-    fun clearStatusMessage() {
-        _statusMessage.value = null
+    fun openShellActivity(activityContext: Context) {
+        activityContext.startActivity(Intent(activityContext, ShellActivity::class.java))
+    }
+
+    fun readLatestLog(): String = runCatching {
+        val file = FCLPath.getLatestGameLog()
+        if (!file.exists()) "Chưa có file log ($file)"
+        else file.readText().takeLast(200_000)
+    }.getOrElse { "Lỗi đọc log: ${it.message}" }
+
+    fun clearLatestLog() {
+        runCatching {
+            val file = FCLPath.getLatestGameLog()
+            if (file.exists()) file.writeText("")
+            toast("Đã xóa log")
+        }
     }
 
     private fun toast(message: String) {
