@@ -9,7 +9,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.mio.JavaManager
+import com.mio.manager.RendererManager
 import com.tungsten.fcl.game.LauncherHelper
+import com.tungsten.fcl.setting.ConfigHolder
+import com.tungsten.fcl.setting.Controllers
 import com.tungsten.fcl.setting.Profiles
 import com.tungsten.fcllibrary.component.FCLActivity
 import com.zalithfcl.bridge.FclBridgeRepository
@@ -32,6 +36,16 @@ class ZalithMainActivity : FCLActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        runCatching {
+            if (!ConfigHolder.isInit()) {
+                ConfigHolder.init()
+            }
+            RendererManager.init(this)
+            JavaManager.init()
+            if (!Controllers.isInitialized()) {
+                Controllers.init()
+            }
+        }
         repository = FclBridgeRepository(this)
         repository.applyCutoutFullscreen(this, repository.uiPrefs.value.ignoreCutout)
 

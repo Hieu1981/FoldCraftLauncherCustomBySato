@@ -766,21 +766,25 @@ class FclBridgeRepository(private val context: Context) {
 
     // ---- Real FCL Game Version Downloader ----
     fun fetchRemoteGameVersions(onResult: (Result<List<RemoteGameVersionItem>>) -> Unit) {
-        val list = currentProfile().getDependency().getVersionList(GameComponentType.GAME)
-        list.refreshAsync().whenComplete(
-            Schedulers.androidUIThread(),
-            Task.FinalizedCallback { exception ->
-                if (exception != null) {
-                    onResult(Result.failure(exception))
-                } else {
-                    val items = list.getVersions("").mapNotNull { rv ->
-                        val grv = rv as? GameRemoteVersion ?: return@mapNotNull null
-                        RemoteGameVersionItem(id = grv.gameVersion, type = grv.versionType, raw = grv)
+        runCatching {
+            val list = currentProfile().getDependency().getVersionList(GameComponentType.GAME)
+            list.refreshAsync("").whenComplete(
+                Schedulers.androidUIThread(),
+                Task.FinalizedCallback { exception ->
+                    if (exception != null) {
+                        onResult(Result.failure(exception))
+                    } else {
+                        val items = list.getVersions("").mapNotNull { rv ->
+                            val grv = rv as? GameRemoteVersion ?: return@mapNotNull null
+                            RemoteGameVersionItem(id = grv.gameVersion, type = grv.versionType, raw = grv)
+                        }
+                        onResult(Result.success(items))
                     }
-                    onResult(Result.success(items))
                 }
-            }
-        ).start()
+            ).start()
+        }.onFailure { err ->
+            onResult(Result.failure(err))
+        }
     }
 
     fun installGameVersion(
