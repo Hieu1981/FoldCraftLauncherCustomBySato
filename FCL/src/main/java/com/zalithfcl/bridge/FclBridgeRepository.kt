@@ -104,7 +104,8 @@ data class AccountSummary(
     val username: String,
     val typeLabel: String,
     val isSelected: Boolean,
-    val raw: Account
+    val raw: Account,
+    val skinLabel: String? = null
 )
 
 data class VersionSummary(
@@ -419,6 +420,12 @@ class FclBridgeRepository(private val context: Context) {
 
             val selectedAcc = Accounts.getSelectedAccount()
             val mappedAccounts = Accounts.getAccounts().map { acc ->
+                val skinLbl = if (acc is OfflineAccount) {
+                    val s = acc.skin
+                    if (s != null && s.type() == com.tungsten.fclcore.auth.offline.Skin.Type.LOCAL_FILE) {
+                        if (s.localSkinPath()?.contains("ely_") == true) "Skin Ely.by" else "Skin tùy chỉnh"
+                    } else null
+                } else null
                 AccountSummary(
                     id = acc.identifier ?: acc.username,
                     username = acc.username,
@@ -429,7 +436,8 @@ class FclBridgeRepository(private val context: Context) {
                         else -> "Custom"
                     },
                     isSelected = acc === selectedAcc || acc.identifier == selectedAcc?.identifier,
-                    raw = acc
+                    raw = acc,
+                    skinLabel = skinLbl
                 )
             }
             _accounts.value = mappedAccounts
@@ -614,7 +622,7 @@ class FclBridgeRepository(private val context: Context) {
         toast("Đã chuyển tài khoản: ${account.username}")
     }
 
-    fun addOfflineAccount(username: String): Boolean {
+    fun addOfflineAccount(username: String, autoElySkin: Boolean = true): Boolean {
         val clean = username.trim()
         if (clean.isEmpty()) {
             toast("Tên người chơi không được để trống")
@@ -627,10 +635,118 @@ class FclBridgeRepository(private val context: Context) {
             Accounts.setSelectedAccount(account)
             refreshAll()
             toast("Đã thêm tài khoản Offline: $clean")
+            if (autoElySkin) {
+                syncOfflineElySkin(account, silent = true)
+            }
             true
         }.getOrElse {
             toast("Không thể thêm tài khoản: ${it.message}")
             false
+        }
+    }
+
+    fun syncOfflineElySkin(account: OfflineAccount, silent: Boolean = false) {
+        val username = account.username?.trim().orEmpty()
+        if (username.isEmpty()) return
+        Schedulers.io().execute {
+            runCatching {
+                val encoded = java.net.URLEncoder.encode(username, "UTF-8")
+                val conn = (java.net.URL("https://skinsystem.ely.by/textures/$encoded").openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                }
+                val code = conn.responseCode
+                val body = try {
+                    if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                } finally {
+                    conn.disconnect()
+                }
+                if (body.isBlank()) {
+                    if (!silent) {
+                        Schedulers.androidUIThread().execute {
+                            toast("Không tìm thấy skin Ely.by cho tên \"$username\"")
+                        }
+                    }
+                    return@runCatching
+                }
+
+                val root = org.json.JSONObject(body)
+                val skinObj = root.optJSONObject("SKIN")
+                val skinUrl = skinObj?.optString("url")?.takeIf { it.isNotBlank() }
+                if (skinUrl == null) {
+                    if (!silent) {
+                        Schedulers.androidUIThread().execute {
+                            toast("Tài khoản Ely.by \"$username\" chưa đặt skin")
+                        }
+                    }
+                    return@runCatching
+                }
+
+                val isSlim = skinObj.optJSONObject("metadata")?.optString("model")
+                    ?.equals("slim", ignoreCase = true) == true
+                val model = if (isSlim) {
+                    com.tungsten.fclcore.auth.yggdrasil.TextureModel.ALEX
+                } else {
+                    com.tungsten.fclcore.auth.yggdrasil.TextureModel.STEVE
+                }
+
+                val skinDir = File(FCLPath.SKIN_DIR).apply { mkdirs() }
+                val safeName = username.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val skinFile = File(skinDir, "ely_${safeName}.png")
+                val dlConn = (java.net.URL(skinUrl.replace("http://", "https://")).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                }
+                try {
+                    dlConn.inputStream.use { input ->
+                        skinFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                } finally {
+                    dlConn.disconnect()
+                }
+
+                val capeUrl = root.optJSONObject("CAPE")?.optString("url")?.takeIf { it.isNotBlank() }
+                var capePath: String? = null
+                if (capeUrl != null) {
+                    val capeFile = File(skinDir, "ely_${safeName}_cape.png")
+                    runCatching {
+                        val capeConn = (java.net.URL(capeUrl.replace("http://", "https://")).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 8000
+                            readTimeout = 10000
+                            setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                        }
+                        try {
+                            capeConn.inputStream.use { input ->
+                                capeFile.outputStream().use { output -> input.copyTo(output) }
+                            }
+                        } finally {
+                            capeConn.disconnect()
+                        }
+                        if (capeFile.exists()) capePath = capeFile.absolutePath
+                    }
+                }
+
+                val newSkin = com.tungsten.fclcore.auth.offline.Skin(
+                    com.tungsten.fclcore.auth.offline.Skin.Type.LOCAL_FILE,
+                    model,
+                    skinFile.absolutePath,
+                    capePath
+                )
+                Schedulers.androidUIThread().execute {
+                    account.skin = newSkin
+                    refreshAll()
+                    toast("Đã áp dụng skin Ely.by cho $username")
+                }
+            }.onFailure { err ->
+                if (!silent) {
+                    Schedulers.androidUIThread().execute {
+                        toast("Lỗi tải skin Ely.by: ${err.message}")
+                    }
+                }
+            }
         }
     }
 
@@ -1283,10 +1399,11 @@ class FclBridgeRepository(private val context: Context) {
         val downloadTask = FileDownloadTask(NetworkUtils.toURL(downloadUrl), cacheFile).apply {
             name = cleanName
         }
+        @Suppress("UNCHECKED_CAST")
         val fullTask = downloadTask.thenComposeAsync(
-            com.tungsten.fclcore.util.function.ExceptionalSupplier<Task<*>, Exception> {
+            com.tungsten.fclcore.util.function.ExceptionalFunction<Void?, Task<Any?>, Exception> {
                 val modpack = ModpackHelper.readModpackManifest(cacheFile.toPath(), StandardCharsets.UTF_8)
-                ModpackHelper.getInstallTask(profile, cacheFile, cleanName, modpack)
+                ModpackHelper.getInstallTask(profile, cacheFile, cleanName, modpack) as Task<Any?>
             }
         )
 

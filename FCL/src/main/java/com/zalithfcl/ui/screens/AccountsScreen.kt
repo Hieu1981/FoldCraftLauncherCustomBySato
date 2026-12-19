@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -39,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tungsten.fclcore.auth.Account
 import com.tungsten.fclcore.auth.authlibinjector.AuthlibInjectorServer
+import com.tungsten.fclcore.auth.offline.OfflineAccount
 import com.zalithfcl.bridge.AccountSummary
 import com.zalithfcl.bridge.AuthlibServerSummary
 import com.zalithfcl.bridge.OAuthLoginState
@@ -71,7 +74,8 @@ fun AccountsScreen(
     authlibServers: List<AuthlibServerSummary>,
     oauthState: OAuthLoginState,
     onSelectAccount: (Account) -> Unit,
-    onAddOfflineAccount: (String) -> Boolean,
+    onAddOfflineAccount: (String, Boolean) -> Boolean,
+    onSyncElySkin: (OfflineAccount) -> Unit = {},
     onRemoveAccount: (Account) -> Unit,
     onStartMicrosoftLogin: () -> Unit,
     onDismissOAuth: () -> Unit,
@@ -85,6 +89,7 @@ fun AccountsScreen(
     var showAddOffline by remember { mutableStateOf(false) }
     var showAddAuthlib by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
+    var autoElySkin by remember { mutableStateOf(true) }
     var authlibUrl by remember { mutableStateOf("") }
     var addingAuthlib by remember { mutableStateOf(false) }
 
@@ -153,7 +158,13 @@ fun AccountsScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.username, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(item.typeLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val sub = if (item.skinLabel != null) "${item.typeLabel} • ${item.skinLabel}" else item.typeLabel
+                            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (item.raw is OfflineAccount) {
+                            IconButton(onClick = { onSyncElySkin(item.raw) }) {
+                                Icon(Icons.Rounded.Face, contentDescription = "Lấy skin Ely.by", tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
                         IconButton(onClick = { onRemoveAccount(item.raw) }) {
                             Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
@@ -198,18 +209,31 @@ fun AccountsScreen(
             onDismissRequest = { showAddOffline = false },
             title = { Text("Thêm tài khoản Offline") },
             text = {
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Tên người chơi") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Tên người chơi") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Tự động lấy skin Ely.by", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Kiểm tra trùng tên trên ely.by và dùng skin của tên đó", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = autoElySkin, onCheckedChange = { autoElySkin = it })
+                    }
+                }
             },
             confirmButton = {
                 Button(onClick = {
-                    if (onAddOfflineAccount(username)) {
+                    if (onAddOfflineAccount(username, autoElySkin)) {
                         username = ""
                         showAddOffline = false
                     }
