@@ -211,6 +211,14 @@ data class UpdateCheckResult(
     val apkDownloadUrl: String? = null
 )
 
+data class RemoteAnnouncement(
+    val id: Int,
+    val title: String,
+    val message: String,
+    val actionText: String? = null,
+    val actionUrl: String? = null
+)
+
 /**
  * Pure Kotlin reactive bridge connecting the 100% Zalith Launcher 2 Jetpack Compose UI
  * directly to Fold Craft Launcher's untouched engine (FCLCore, FCLauncher, LauncherHelper,
@@ -269,6 +277,9 @@ class FclBridgeRepository(private val context: Context) {
 
     private val _oauthState = MutableStateFlow(OAuthLoginState())
     val oauthState: StateFlow<OAuthLoginState> = _oauthState.asStateFlow()
+
+    private val _announcement = MutableStateFlow<RemoteAnnouncement?>(null)
+    val announcement: StateFlow<RemoteAnnouncement?> = _announcement.asStateFlow()
 
     val downloadTasks: StateFlow<List<DownloadTaskInfo>> = DownloadManager.tasks
     val downloadProgress: StateFlow<Float> = DownloadManager.progress
@@ -1612,6 +1623,54 @@ class FclBridgeRepository(private val context: Context) {
             toast("Lỗi cập nhật Profile: ${it.message}")
             false
         }
+    }
+
+    // ---- Remote Broadcast Announcements (GitHub announcement.json) ----
+    fun checkRemoteAnnouncement() {
+        Schedulers.io().execute {
+            runCatching {
+                val url = "https://raw.githubusercontent.com/Hieu1981/FoldCraftLauncherModUibySato/zalith2-ui/announcement.json?t=${System.currentTimeMillis() / 60000}"
+                val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                }
+                val body = try {
+                    if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                } finally {
+                    conn.disconnect()
+                }
+                if (body.isBlank()) return@runCatching
+                val obj = org.json.JSONObject(body)
+                val enabled = obj.optBoolean("enabled", false)
+                val id = obj.optInt("id", 0)
+                val title = obj.optString("title").trim()
+                val message = obj.optString("message").trim()
+                if (!enabled || id <= 0 || message.isEmpty()) return@runCatching
+                val dismissedId = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+                    .getInt("dismissed_announcement_id", 0)
+                if (id <= dismissedId) return@runCatching
+                _announcement.value = RemoteAnnouncement(
+                    id = id,
+                    title = title.ifBlank { "Thông báo" },
+                    message = message,
+                    actionText = obj.optString("actionText").trim().takeIf { it.isNotEmpty() },
+                    actionUrl = obj.optString("actionUrl").trim().takeIf { it.isNotEmpty() }
+                )
+            }
+        }
+    }
+
+    fun dismissAnnouncement(id: Int, doNotShowAgain: Boolean) {
+        if (doNotShowAgain) {
+            context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("dismissed_announcement_id", id)
+                .apply()
+        }
+        _announcement.value = null
     }
 
     private fun toast(message: String) {

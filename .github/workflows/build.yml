@@ -9,6 +9,7 @@ on:
       - ".github/workflows/**"
       - "**.md"
       - "version_map.json"
+      - "announcement.json"
   workflow_dispatch:
   workflow_call:
 

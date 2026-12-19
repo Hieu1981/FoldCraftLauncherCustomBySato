@@ -140,7 +140,12 @@ fun ZalithMainScreen(
     val downloadTasks by repository.downloadTasks.collectAsStateWithLifecycle()
     val downloadProgress by repository.downloadProgress.collectAsStateWithLifecycle()
     val hiddenTaskDialogs by BackgroundTaskDialogs.hidden.collectAsStateWithLifecycle()
+    val announcement by repository.announcement.collectAsStateWithLifecycle()
     val totalTaskCount = downloadTasks.size + hiddenTaskDialogs.size
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        repository.checkRemoteAnnouncement()
+    }
 
     val rendererLabel = remember(renderers, settings.rendererId) {
         renderers.firstOrNull { it.id == settings.rendererId }?.name ?: settings.rendererId
@@ -502,6 +507,46 @@ fun ZalithMainScreen(
                 }
             }
         }
+        }
+
+        announcement?.let { msg ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { repository.dismissAnnouncement(msg.id, doNotShowAgain = false) },
+                title = { Text(msg.title, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(msg.message, style = MaterialTheme.typography.bodyMedium)
+                        val actUrl = msg.actionUrl
+                        if (!actUrl.isNullOrBlank()) {
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(actUrl)
+                                            )
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(msg.actionText ?: "Xem chi tiết")
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { repository.dismissAnnouncement(msg.id, doNotShowAgain = false) }
+                    ) { Text("Đóng") }
+                },
+                confirmButton = {
+                    androidx.compose.material3.Button(
+                        onClick = { repository.dismissAnnouncement(msg.id, doNotShowAgain = true) }
+                    ) { Text("Không hiện lại") }
+                }
+            )
         }
     }
 }
