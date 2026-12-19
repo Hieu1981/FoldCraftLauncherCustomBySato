@@ -652,16 +652,20 @@ class FclBridgeRepository(private val context: Context) {
         _oauthState.value = OAuthLoginState(inProgress = true, message = "Đang khởi tạo đăng nhập Microsoft...")
 
         val devConsumer = Consumer<OAuthServer.GrantDeviceCodeEvent> { event ->
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Microsoft Code", event.userCode))
+            }
             _oauthState.value = _oauthState.value.copy(
                 userCode = event.userCode,
                 verificationUri = event.verificationUri,
-                message = "Nhập mã bên dưới trên trang Microsoft để xác nhận"
+                message = "Đã tự sao chép mã ${event.userCode} — hãy dán vào trang đăng nhập Microsoft"
             )
         }
         val urlConsumer = Consumer<OAuthServer.OpenBrowserEvent> { event ->
             _oauthState.value = _oauthState.value.copy(
                 browserUrl = event.url,
-                message = "Đang mở trình duyệt xác thực Microsoft..."
+                message = "Đang mở trang xác thực Microsoft trong ứng dụng..."
             )
         }
         deviceCodeConsumer = devConsumer
@@ -681,6 +685,7 @@ class FclBridgeRepository(private val context: Context) {
             Schedulers.androidUIThread(),
             Task.FinalizedCallbackWithResult<MicrosoftAccount> { account, exception ->
                 clearOAuthListeners()
+                Accounts.OAUTH_CALLBACK.onLoginFinished.fireEvent(OAuthServer.LoginFinishedEvent(Accounts.OAUTH_CALLBACK))
                 if (exception == null && account != null) {
                     Accounts.addAccount(account)
                     Accounts.setSelectedAccount(account)
@@ -705,8 +710,24 @@ class FclBridgeRepository(private val context: Context) {
         ).start()
     }
 
+    fun openOAuthWebView(activityContext: Context, url: String) {
+        runCatching {
+            val intent = Intent(activityContext, com.tungsten.fcl.activity.WebActivity::class.java).apply {
+                putExtras(android.os.Bundle().apply {
+                    putString("url", url)
+                })
+            }
+            activityContext.startActivity(intent)
+        }.onFailure {
+            runCatching {
+                activityContext.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+            }
+        }
+    }
+
     fun dismissOAuthState() {
         com.tungsten.fclcore.auth.OAuth.IS_CANCELED = true
+        Accounts.OAUTH_CALLBACK.onLoginFinished.fireEvent(OAuthServer.LoginFinishedEvent(Accounts.OAUTH_CALLBACK))
         clearOAuthListeners()
         _oauthState.value = OAuthLoginState()
     }

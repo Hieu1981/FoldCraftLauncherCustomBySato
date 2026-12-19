@@ -76,6 +76,7 @@ fun AccountsScreen(
     onStartMicrosoftLogin: () -> Unit,
     onDismissOAuth: () -> Unit,
     onSaveOAuthClientId: (String) -> Unit = {},
+    onOpenOAuthWebView: (String) -> Unit = {},
     onAddAuthlibServer: suspend (String) -> Boolean,
     onRemoveAuthlibServer: (AuthlibInjectorServer) -> Unit
 ) {
@@ -296,12 +297,16 @@ fun AccountsScreen(
                         }
                     }
                     val targetUrl = oauthState.browserUrl ?: oauthState.verificationUri
+                    androidx.compose.runtime.LaunchedEffect(oauthState.browserUrl) {
+                        val autoUrl = oauthState.browserUrl
+                        if (!autoUrl.isNullOrBlank()) {
+                            onOpenOAuthWebView(autoUrl)
+                        }
+                    }
                     targetUrl?.let { url ->
-                        FilledTonalButton(onClick = {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        }) {
+                        FilledTonalButton(onClick = { onOpenOAuthWebView(url) }) {
                             Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(" Mở trình duyệt")
+                            Text(" Mở trang đăng nhập")
                         }
                     }
                 }
