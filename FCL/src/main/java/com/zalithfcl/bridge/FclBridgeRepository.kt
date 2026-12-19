@@ -191,6 +191,22 @@ data class OAuthLoginState(
     val needsClientId: Boolean = false
 )
 
+enum class UpdateChannel {
+    ZALITH2,
+    FCL_ORIGINAL,
+    CUSTOM_MOD
+}
+
+data class UpdateCheckResult(
+    val channel: UpdateChannel,
+    val title: String,
+    val versionTag: String,
+    val isPrerelease: Boolean,
+    val notes: String,
+    val pageUrl: String,
+    val apkDownloadUrl: String? = null
+)
+
 /**
  * Pure Kotlin reactive bridge connecting the 100% Zalith Launcher 2 Jetpack Compose UI
  * directly to Fold Craft Launcher's untouched engine (FCLCore, FCLauncher, LauncherHelper,
@@ -1094,15 +1110,157 @@ class FclBridgeRepository(private val context: Context) {
         }.getOrElse { "Lỗi kiểm tra Vulkan: ${it.message}" }
     }
 
-    fun checkForUpdates() {
-        val checker = UpdateChecker.getInstance()
-        if (checker.isChecking) return
-        checker.checkManually(context).whenComplete(
-            Schedulers.androidUIThread(),
-            Task.FinalizedCallback { err ->
-                if (err != null) toast("Kiểm tra cập nhật thất bại: ${err.message}")
+    suspend fun checkUpdateChannel(channel: UpdateChannel): Result<UpdateCheckResult?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val prefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            when (channel) {
+                UpdateChannel.ZALITH2 -> {
+                    val res = NetworkUtils.doGet(
+                        NetworkUtils.toURL("https://api.github.com/repos/ZalithLauncher/ZalithLauncher2/releases?per_page=5")
+                    )
+                    val arr = com.google.gson.JsonParser.parseString(res).asJsonArray
+                    if (arr.size() == 0) return@runCatching null
+                    val rel = arr[0].asJsonObject
+                    val tag = rel.get("tag_name")?.asString ?: return@runCatching null
+                    if (tag.removePrefix("v") == "2.9.3") return@runCatching null
+                    if (prefs.getString("ignore_update_zl2", null) == tag) return@runCatching null
+                    val prerelease = rel.get("prerelease")?.asBoolean == true
+                    val htmlUrl = rel.get("html_url")?.asString ?: "https://github.com/ZalithLauncher/ZalithLauncher2/releases"
+                    val assets = rel.getAsJsonArray("assets")
+                    var apkUrl: String? = null
+                    if (assets != null) {
+                        for (el in assets) {
+                            val obj = el.asJsonObject
+                            val name = obj.get("name")?.asString.orEmpty()
+                            val dl = obj.get("browser_download_url")?.asString.orEmpty()
+                            if (name.endsWith(".apk", true)) {
+                                if (name.contains("arm64", true) || apkUrl == null) apkUrl = dl
+                            }
+                        }
+                    }
+                    UpdateCheckResult(
+                        channel = channel,
+                        title = rel.get("name")?.asString?.takeIf { it.isNotBlank() } ?: "Zalith Launcher 2 ($tag)",
+                        versionTag = tag,
+                        isPrerelease = prerelease,
+                        notes = rel.get("body")?.asString?.take(1200) ?: "Có bản phát hành mới từ Zalith Launcher 2.",
+                        pageUrl = htmlUrl,
+                        apkDownloadUrl = apkUrl
+                    )
+                }
+
+                UpdateChannel.FCL_ORIGINAL -> {
+                    val res = NetworkUtils.doGet(NetworkUtils.toURL(UpdateChecker.UPDATE_CHECK_URL))
+                    val type = object : com.google.gson.reflect.TypeToken<ArrayList<com.tungsten.fcl.upgrade.RemoteVersion>>() {}.type
+                    val versions: ArrayList<com.tungsten.fcl.upgrade.RemoteVersion> =
+                        com.tungsten.fclcore.util.gson.JsonUtils.GSON.fromJson(res, type)
+                    val latest = versions
+                        .filter { it.versionCode > 1353 }
+                        .maxByOrNull { it.versionCode }
+                        ?: return@runCatching null
+                    val tag = latest.versionName ?: latest.versionCode.toString()
+                    if (prefs.getString("ignore_update_fcl", null) == tag) return@runCatching null
+                    val desc = runCatching { latest.getDisplayDescription(context) }.getOrDefault("")
+                    UpdateCheckResult(
+                        channel = channel,
+                        title = "Fold Craft Launcher $tag",
+                        versionTag = tag,
+                        isPrerelease = latest.isBeta,
+                        notes = desc.ifBlank { "Có phiên bản mới từ Fold Craft Launcher gốc (${latest.date})." },
+                        pageUrl = latest.url?.takeIf { it.isNotBlank() }
+                            ?: latest.netdiskUrl?.takeIf { it.isNotBlank() }
+                            ?: "https://github.com/FCL-Team/FoldCraftLauncher/releases",
+                        apkDownloadUrl = latest.url?.takeIf { it.endsWith(".apk", true) }
+                    )
+                }
+
+                UpdateChannel.CUSTOM_MOD -> {
+                    val res = NetworkUtils.doGet(
+                        NetworkUtils.toURL("https://api.github.com/repos/Hieu1981/FoldCraftLauncherModUibySato/releases?per_page=5")
+                    )
+                    val arr = com.google.gson.JsonParser.parseString(res).asJsonArray
+                    if (arr.size() == 0) return@runCatching null
+                    val rel = arr[0].asJsonObject
+                    val tag = rel.get("tag_name")?.asString ?: return@runCatching null
+                    if (tag.equals(com.tungsten.fcl.BuildConfig.VERSION_NAME, ignoreCase = true)) return@runCatching null
+                    if (prefs.getString("ignore_update_mod", null) == tag) return@runCatching null
+                    val prerelease = rel.get("prerelease")?.asBoolean == true
+                    val htmlUrl = rel.get("html_url")?.asString
+                        ?: "https://github.com/Hieu1981/FoldCraftLauncherModUibySato/releases"
+                    val assets = rel.getAsJsonArray("assets")
+                    var apkUrl: String? = null
+                    if (assets != null) {
+                        for (el in assets) {
+                            val obj = el.asJsonObject
+                            val name = obj.get("name")?.asString.orEmpty()
+                            val dl = obj.get("browser_download_url")?.asString.orEmpty()
+                            if (name.endsWith(".apk", true)) {
+                                if (name.contains("arm64", true) || apkUrl == null) apkUrl = dl
+                            }
+                        }
+                    }
+                    UpdateCheckResult(
+                        channel = channel,
+                        title = rel.get("name")?.asString?.takeIf { it.isNotBlank() } ?: "Fold Craft Launcher Mod ($tag)",
+                        versionTag = tag,
+                        isPrerelease = prerelease,
+                        notes = rel.get("body")?.asString?.take(1200) ?: "Có bản cập nhật mới do Ikawa_Sato phát hành.",
+                        pageUrl = htmlUrl,
+                        apkDownloadUrl = apkUrl
+                    )
+                }
             }
-        ).start()
+        }
+    }
+
+    fun ignoreUpdateTag(channel: UpdateChannel, tag: String) {
+        val key = when (channel) {
+            UpdateChannel.ZALITH2 -> "ignore_update_zl2"
+            UpdateChannel.FCL_ORIGINAL -> "ignore_update_fcl"
+            UpdateChannel.CUSTOM_MOD -> "ignore_update_mod"
+        }
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit()
+            .putString(key, tag)
+            .apply()
+        toast("Đã bỏ qua phiên bản $tag")
+    }
+
+    fun downloadAndInstallApk(activityContext: Context, apkUrl: String, title: String) {
+        val destFile = File(FCLPath.CACHE_DIR, "FoldCraftLauncher-update.apk")
+        val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
+        dialog.setTitle("Đang tải $title")
+        val task = com.tungsten.fclcore.task.FileDownloadTask(NetworkUtils.toURL(apkUrl), destFile)
+        task.name = title
+        val executor = task.executor()
+        dialog.setExecutor(executor, true)
+        executor.addTaskListener(object : TaskListener() {
+            override fun onStop(success: Boolean, taskExecutor: TaskExecutor) {
+                Schedulers.androidUIThread().execute {
+                    if (success && destFile.exists()) {
+                        runCatching {
+                            val apkUri = androidx.core.content.FileProvider.getUriForFile(
+                                activityContext,
+                                activityContext.getString(com.tungsten.fcl.R.string.file_browser_provider),
+                                destFile
+                            )
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                            }
+                            activityContext.startActivity(installIntent)
+                        }.onFailure { err ->
+                            toast("Lỗi mở trình cài đặt APK: ${err.message}")
+                        }
+                    } else if (!success) {
+                        toast("Tải APK thất bại: ${taskExecutor.exception?.message ?: "Lỗi mạng"}")
+                    }
+                }
+            }
+        })
+        dialog.show()
+        executor.start()
     }
 
     fun showChangelog() {

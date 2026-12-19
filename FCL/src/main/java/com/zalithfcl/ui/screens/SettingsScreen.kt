@@ -93,6 +93,8 @@ import com.zalithfcl.bridge.PluginSummary
 import com.zalithfcl.bridge.ProfileSummary
 import com.zalithfcl.bridge.RuntimeSettingsSnapshot
 import com.zalithfcl.bridge.UiPreferences
+import com.zalithfcl.bridge.UpdateChannel
+import com.zalithfcl.bridge.UpdateCheckResult
 import com.zalithfcl.ui.theme.ActionMenuSide
 import com.zalithfcl.ui.theme.ColorThemeType
 import com.zalithfcl.ui.theme.primaryDark
@@ -175,6 +177,8 @@ fun SettingsScreen(
     var editProfileTarget by remember { mutableStateOf<ProfileSummary?>(null) }
     var profileNameDraft by remember { mutableStateOf("") }
     var profilePathDraft by remember { mutableStateOf("") }
+    var checkingChannel by remember { mutableStateOf<UpdateChannel?>(null) }
+    var updateDialogResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
 
     Row(modifier = Modifier.fillMaxSize()) {
         // Fixed-width Zalith2 NavigationRail (prevents HorizontalDivider from stretching rail to 50%)
@@ -883,9 +887,68 @@ fun SettingsScreen(
                                 Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(" Mở Shell FCL")
                             }
-                            OutlinedButton(onClick = { repository.checkForUpdates() }, shape = RoundedCornerShape(14.dp)) {
-                                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" Kiểm tra cập nhật")
+                            OutlinedButton(
+                                enabled = checkingChannel == null,
+                                onClick = {
+                                    scope.launch {
+                                        checkingChannel = UpdateChannel.ZALITH2
+                                        val res = repository.checkUpdateChannel(UpdateChannel.ZALITH2)
+                                        checkingChannel = null
+                                        res.onSuccess { r ->
+                                            if (r != null) updateDialogResult = r
+                                            else android.widget.Toast.makeText(context, "Zalith Launcher 2 hiện đã ở bản mới nhất (2.9.3).", android.widget.Toast.LENGTH_SHORT).show()
+                                        }.onFailure { err ->
+                                            android.widget.Toast.makeText(context, "Lỗi kiểm tra Zalith 2: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                if (checkingChannel == UpdateChannel.ZALITH2) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Kiểm tra Zalith Launcher 2")
+                            }
+                            OutlinedButton(
+                                enabled = checkingChannel == null,
+                                onClick = {
+                                    scope.launch {
+                                        checkingChannel = UpdateChannel.FCL_ORIGINAL
+                                        val res = repository.checkUpdateChannel(UpdateChannel.FCL_ORIGINAL)
+                                        checkingChannel = null
+                                        res.onSuccess { r ->
+                                            if (r != null) updateDialogResult = r
+                                            else android.widget.Toast.makeText(context, "FCL gốc hiện đã ở bản mới nhất (1.3.5.3).", android.widget.Toast.LENGTH_SHORT).show()
+                                        }.onFailure { err ->
+                                            android.widget.Toast.makeText(context, "Lỗi kiểm tra FCL gốc: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                if (checkingChannel == UpdateChannel.FCL_ORIGINAL) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Kiểm tra FCL gốc")
+                            }
+                            FilledTonalButton(
+                                enabled = checkingChannel == null,
+                                onClick = {
+                                    scope.launch {
+                                        checkingChannel = UpdateChannel.CUSTOM_MOD
+                                        val res = repository.checkUpdateChannel(UpdateChannel.CUSTOM_MOD)
+                                        checkingChannel = null
+                                        res.onSuccess { r ->
+                                            if (r != null) updateDialogResult = r
+                                            else android.widget.Toast.makeText(context, "Bản mod hiện đã mới nhất (${BuildConfig.VERSION_NAME}) hoặc chưa có Release mới.", android.widget.Toast.LENGTH_SHORT).show()
+                                        }.onFailure { err ->
+                                            android.widget.Toast.makeText(context, "Lỗi kiểm tra bản mod: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                if (checkingChannel == UpdateChannel.CUSTOM_MOD) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Kiểm tra cập nhật (Ikawa_Sato)")
                             }
                             OutlinedButton(onClick = { repository.showChangelog() }, shape = RoundedCornerShape(14.dp)) {
                                 Text("Xem Changelog FCL")
@@ -1038,6 +1101,63 @@ fun SettingsScreen(
                     showAddProfileDialog = false
                     editProfileTarget = null
                 }) { Text("Hủy") }
+            }
+        )
+    }
+
+    updateDialogResult?.let { info ->
+        val isCustomMod = info.channel == UpdateChannel.CUSTOM_MOD
+        val actionLabel = if (isCustomMod) "Cập nhật" else "Tải xuống"
+        val channelLabel = when (info.channel) {
+            UpdateChannel.ZALITH2 -> "Zalith Launcher 2"
+            UpdateChannel.FCL_ORIGINAL -> "Fold Craft Launcher gốc"
+            UpdateChannel.CUSTOM_MOD -> "Bản mod (Ikawa_Sato)"
+        }
+        AlertDialog(
+            onDismissRequest = { updateDialogResult = null },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(info.title, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = buildString {
+                            append(channelLabel)
+                            append(" • ")
+                            append(info.versionTag)
+                            if (info.isPrerelease) append(" • Bản xem trước")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(info.notes, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    updateDialogResult = null
+                    if (isCustomMod && !info.apkDownloadUrl.isNullOrBlank()) {
+                        repository.downloadAndInstallApk(context, info.apkDownloadUrl, info.title)
+                    } else {
+                        val url = info.apkDownloadUrl ?: info.pageUrl
+                        runCatching {
+                            context.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                            )
+                        }
+                    }
+                }) { Text(actionLabel) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    repository.ignoreUpdateTag(info.channel, info.versionTag)
+                    updateDialogResult = null
+                }) { Text("Bỏ qua") }
             }
         )
     }
