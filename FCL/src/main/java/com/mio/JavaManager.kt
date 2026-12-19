@@ -23,8 +23,10 @@ object JavaManager {
 
     @JvmStatic
     fun init() {
+        if (isInit && javaList.isNotEmpty()) return
         isInit = true
-        javaList.add(JavaVersion(true, "1.8", "Auto"))
+        javaList.removeIf { it.name == "Auto" }
+        javaList.add(0, JavaVersion(true, "1.8", "Auto"))
         File(FCLPath.JAVA_PATH).listFiles()?.forEach {
             addToJavaVersion(it)
         }

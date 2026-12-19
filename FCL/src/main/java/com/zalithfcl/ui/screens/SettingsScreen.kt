@@ -406,7 +406,7 @@ fun SettingsScreen(
                                 onClick = { onUpdateGlobalSetting { java = "Auto" } },
                                 label = { Text("Auto (Khuyên dùng)") }
                             )
-                            javaVersions.forEach { jv ->
+                            javaVersions.filter { !it.name.equals("Auto", ignoreCase = true) }.forEach { jv ->
                                 FilterChip(
                                     selected = settings.javaName == jv.name,
                                     onClick = { onUpdateGlobalSetting { java = jv.name } },

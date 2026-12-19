@@ -511,7 +511,7 @@ private fun VersionSettingsView(
                     Text("Java Runtime", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = snapshot.javaName == "Auto", onClick = { update { java = "Auto" } }, label = { Text("Auto") })
-                        javaVersions.forEach { jv ->
+                        javaVersions.filter { !it.name.equals("Auto", ignoreCase = true) }.forEach { jv ->
                             FilterChip(selected = snapshot.javaName == jv.name, onClick = { update { java = jv.name } }, label = { Text(jv.name) })
                         }
                     }

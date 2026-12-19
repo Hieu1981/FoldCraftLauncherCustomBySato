@@ -426,7 +426,7 @@ class FclBridgeRepository(private val context: Context) {
             _controllers.value = runCatching {
                 if (Controllers.isInitialized()) Controllers.getControllers().toList() else emptyList()
             }.getOrDefault(emptyList())
-            _javaVersions.value = runCatching { JavaManager.javaList.toList() }.getOrDefault(emptyList())
+            _javaVersions.value = runCatching { JavaManager.javaList.distinctBy { it.name } }.getOrDefault(emptyList())
             _plugins.value = runCatching {
                 PluginManager.allApps(context).map { app ->
                     PluginSummary(
