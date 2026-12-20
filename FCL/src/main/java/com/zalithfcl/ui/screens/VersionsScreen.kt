@@ -162,13 +162,9 @@ fun VersionsScreen(
         targetState = subScreenKey,
         transitionSpec = {
             val forward = targetState != "list" && (initialState == "list" || targetState.startsWith("mods:"))
-            if (forward) {
-                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(220)))
-                    .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeOut(tween(160)))
-            } else {
-                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeIn(tween(220)))
-                    .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(160)))
-            }
+            val dir = if (forward) 1 else -1
+            (fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { dir * it / 14 })
+                .togetherWith(fadeOut(tween(140)))
         },
         label = "versions_subscreen"
     ) { key ->

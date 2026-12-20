@@ -303,8 +303,16 @@ fun DownloadScreen(
         }
     }
 
+    var pendingResolveTarget by remember { mutableStateOf<LocalModSummary?>(null) }
+
     LaunchedEffect(initialModTarget) {
         val target = initialModTarget ?: return@LaunchedEffect
+        pendingResolveTarget = target
+        onClearInitialModTarget()
+    }
+
+    LaunchedEffect(pendingResolveTarget) {
+        val target = pendingResolveTarget ?: return@LaunchedEffect
         category = DownloadCategory.MOD
         filterLoader = null
         selectedProject = RemoteProjectHit(
@@ -321,7 +329,6 @@ fun DownloadScreen(
         projectDetail = null
         detailError = null
         detailLoading = true
-        onClearInitialModTarget()
 
         val resolved = resolveRemoteProjectForLocalMod(
             modName = target.name,
@@ -330,6 +337,7 @@ fun DownloadScreen(
             modrinthBaseUrl = repository.getModrinthApiBaseUrl(),
             curseApiKey = repository.getEffectiveCurseApiKey()
         )
+        pendingResolveTarget = null
         if (resolved != null) {
             openProjectDetail(resolved)
         } else {
@@ -339,7 +347,7 @@ fun DownloadScreen(
     }
 
     LaunchedEffect(category, searchPlatform, filterMcVersion, filterLoader, filterSort) {
-        if (initialModTarget == null && selectedProject?.projectId != "__resolving__") {
+        if (initialModTarget == null && pendingResolveTarget == null && selectedProject?.projectId != "__resolving__") {
             selectedProject = null
         }
         if (category == DownloadCategory.GAME) {
@@ -383,13 +391,9 @@ fun DownloadScreen(
             targetState = if (category != DownloadCategory.GAME) activeProject else null,
             modifier = Modifier.weight(1f).fillMaxHeight(),
             transitionSpec = {
-                if (targetState != null) {
-                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(220)))
-                        .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeOut(tween(160)))
-                } else {
-                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeIn(tween(220)))
-                        .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(160)))
-                }
+                val offset = if (targetState != null) 1 else -1
+                (fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { offset * it / 14 })
+                    .togetherWith(fadeOut(tween(150)))
             },
             label = "download_detail_transition"
         ) { project ->

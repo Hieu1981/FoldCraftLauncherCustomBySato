@@ -297,28 +297,17 @@ fun ZalithMainScreen(
             }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val animDurationMs = if (uiPrefs.animationSpeed <= 0) 0 else ((11 - uiPrefs.animationSpeed.coerceIn(1, 10)) * 32).coerceIn(110, 340)
+                val animDurationMs = if (uiPrefs.animationSpeed <= 0) 0 else ((11 - uiPrefs.animationSpeed.coerceIn(1, 10)) * 28).coerceIn(100, 280)
                 AnimatedContent(
                     targetState = currentRoute,
                     transitionSpec = {
                         if (animDurationMs == 0) {
                             fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                        } else if (isNavigatingBack) {
-                            (slideInHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { -it / 6 } +
-                                fadeIn(tween(animDurationMs)))
-                                .togetherWith(
-                                    slideOutHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { it / 5 } +
-                                        fadeOut(tween(animDurationMs * 3 / 4)) +
-                                        scaleOut(tween(animDurationMs), targetScale = 0.96f)
-                                )
                         } else {
-                            (slideInHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { it / 5 } +
-                                fadeIn(tween(animDurationMs)) +
-                                scaleIn(tween(animDurationMs), initialScale = 0.96f))
-                                .togetherWith(
-                                    slideOutHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { -it / 6 } +
-                                        fadeOut(tween(animDurationMs * 3 / 4))
-                                )
+                            val dir = if (isNavigatingBack) -1 else 1
+                            (fadeIn(tween(animDurationMs, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { dir * it / 16 })
+                                .togetherWith(fadeOut(tween((animDurationMs * 0.65f).toInt())))
                         }
                     },
                     label = "main_screen_transition"
