@@ -3,6 +3,15 @@ package com.zalithfcl.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -83,6 +92,7 @@ import com.tungsten.fcl.setting.DownloadSource
 import com.tungsten.fclcore.download.ComponentRemoteVersion
 import com.tungsten.fcllibrary.component.FCLActivity
 import com.zalithfcl.bridge.FclBridgeRepository
+import com.zalithfcl.bridge.LocalModSummary
 import com.zalithfcl.bridge.RemoteGameVersionItem
 import com.zalithfcl.bridge.VersionSummary
 import kotlinx.coroutines.async
@@ -117,21 +127,21 @@ fun DownloadScreen(
     repository: FclBridgeRepository,
     selectedVersionName: String?,
     installedVersions: List<VersionSummary> = emptyList(),
-    initialModQuery: String? = null,
-    onClearInitialModQuery: () -> Unit = {}
+    initialModTarget: LocalModSummary? = null,
+    onClearInitialModTarget: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val downloadSettings by repository.downloadSettings.collectAsStateWithLifecycle()
 
     var category by remember {
-        mutableStateOf(if (!initialModQuery.isNullOrBlank()) DownloadCategory.MOD else DownloadCategory.GAME)
+        mutableStateOf(if (initialModTarget != null) DownloadCategory.MOD else DownloadCategory.GAME)
     }
     var searchPlatform by remember {
         val defId = repository.getDefaultSearchPlatform()
         mutableStateOf(SearchPlatform.entries.firstOrNull { it.id == defId } ?: SearchPlatform.ALL)
     }
-    var query by remember { mutableStateOf(initialModQuery.orEmpty()) }
+    var query by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -293,19 +303,45 @@ fun DownloadScreen(
         }
     }
 
-    LaunchedEffect(initialModQuery) {
-        if (!initialModQuery.isNullOrBlank()) {
-            category = DownloadCategory.MOD
-            query = initialModQuery
-            selectedProject = null
-            filterLoader = null
-            onClearInitialModQuery()
-            performSearch()
+    LaunchedEffect(initialModTarget) {
+        val target = initialModTarget ?: return@LaunchedEffect
+        category = DownloadCategory.MOD
+        filterLoader = null
+        selectedProject = RemoteProjectHit(
+            projectId = "__resolving__",
+            slug = target.modId,
+            title = target.name,
+            author = target.author.ifBlank { "..." },
+            description = "",
+            downloads = 0L,
+            projectType = "mod",
+            platform = SearchPlatform.MODRINTH,
+            webUrl = "https://modrinth.com"
+        )
+        projectDetail = null
+        detailError = null
+        detailLoading = true
+        onClearInitialModTarget()
+
+        val resolved = resolveRemoteProjectForLocalMod(
+            modName = target.name,
+            modId = target.modId,
+            jarFile = target.raw.file?.toFile(),
+            modrinthBaseUrl = repository.getModrinthApiBaseUrl(),
+            curseApiKey = repository.getEffectiveCurseApiKey()
+        )
+        if (resolved != null) {
+            openProjectDetail(resolved)
+        } else {
+            detailLoading = false
+            detailError = "Không tìm thấy trang chi tiết cho ${target.name} trên Modrinth / CurseForge."
         }
     }
 
     LaunchedEffect(category, searchPlatform, filterMcVersion, filterLoader, filterSort) {
-        selectedProject = null
+        if (initialModTarget == null && selectedProject?.projectId != "__resolving__") {
+            selectedProject = null
+        }
         if (category == DownloadCategory.GAME) {
             if (remoteGameVersions.isEmpty()) loadGameVersions()
         } else {
@@ -339,44 +375,60 @@ fun DownloadScreen(
 
         // Right Content Panel
         val activeProject = selectedProject
-        if (activeProject != null && category != DownloadCategory.GAME) {
-            ProjectDetailView(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(14.dp),
-                hit = activeProject,
-                category = category,
-                detail = projectDetail,
-                isLoading = detailLoading,
-                error = detailError,
-                installedVersions = installedVersions,
-                targetVersionId = targetInstalledVersion,
-                onSelectTargetVersion = { targetInstalledVersion = it },
-                downloadingVersionId = downloadingVersionId,
-                onBack = { selectedProject = null },
-                onRetry = { openProjectDetail(activeProject) },
-                onPreviewImage = { previewImageUrl = it },
-                onDownloadVersion = { ver ->
-                    if (category == DownloadCategory.MODPACK) {
-                        modpackNameDraft = activeProject.title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                        modpackInstallVersion = activeProject to ver
-                    } else if (installedVersions.isEmpty()) {
-                        Toast.makeText(context, "Chưa có phiên bản Minecraft nào được cài. Hãy cài 1 phiên bản ở mục Phiên bản trước.", Toast.LENGTH_LONG).show()
-                    } else {
-                        targetInstalledVersion = selectedVersionName ?: installedVersions.firstOrNull()?.id
-                        pendingResourceDownload = ver
-                    }
+        BackHandler(enabled = activeProject != null && category != DownloadCategory.GAME) {
+            selectedProject = null
+        }
+
+        AnimatedContent(
+            targetState = if (category != DownloadCategory.GAME) activeProject else null,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            transitionSpec = {
+                if (targetState != null) {
+                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(220)))
+                        .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeOut(tween(160)))
+                } else {
+                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeIn(tween(220)))
+                        .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(160)))
                 }
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            },
+            label = "download_detail_transition"
+        ) { project ->
+            if (project != null) {
+                ProjectDetailView(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(14.dp),
+                    hit = project,
+                    category = category,
+                    detail = projectDetail,
+                    isLoading = detailLoading,
+                    error = detailError,
+                    installedVersions = installedVersions,
+                    targetVersionId = targetInstalledVersion,
+                    onSelectTargetVersion = { targetInstalledVersion = it },
+                    downloadingVersionId = downloadingVersionId,
+                    onBack = { selectedProject = null },
+                    onRetry = { openProjectDetail(project) },
+                    onPreviewImage = { previewImageUrl = it },
+                    onDownloadVersion = { ver ->
+                        if (category == DownloadCategory.MODPACK) {
+                            modpackNameDraft = project.title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                            modpackInstallVersion = project to ver
+                        } else if (installedVersions.isEmpty()) {
+                            Toast.makeText(context, "Chưa có phiên bản Minecraft nào được cài. Hãy cài 1 phiên bản ở mục Phiên bản trước.", Toast.LENGTH_LONG).show()
+                        } else {
+                            targetInstalledVersion = selectedVersionName ?: installedVersions.firstOrNull()?.id
+                            pendingResourceDownload = ver
+                        }
+                    }
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -735,6 +787,7 @@ fun DownloadScreen(
                     }
                 }
             }
+        }
         }
     }
 

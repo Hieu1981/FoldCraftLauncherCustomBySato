@@ -1,12 +1,19 @@
 package com.zalithfcl.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tungsten.fcl.ui.BackgroundTaskDialogs
 import com.zalithfcl.bridge.FclBridgeRepository
+import com.zalithfcl.bridge.LocalModSummary
 import com.zalithfcl.ui.screens.AccountsScreen
 import com.zalithfcl.ui.screens.DownloadScreen
 import com.zalithfcl.ui.screens.HomeScreen
@@ -97,23 +105,31 @@ fun ZalithMainScreen(
     onClearRequestedRoute: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val backStack = remember { mutableStateListOf(ZalithRoute.HOME) }
     val currentRoute = backStack.lastOrNull() ?: ZalithRoute.HOME
+    var isNavigatingBack by remember { mutableStateOf(false) }
     var isTaskDrawerOpen by remember { mutableStateOf(false) }
     var pendingVersionSettingsId by remember { mutableStateOf<String?>(null) }
-    var pendingDownloadModQuery by remember { mutableStateOf<String?>(null) }
+    var pendingDownloadModTarget by remember { mutableStateOf<LocalModSummary?>(null) }
 
     fun navigateTo(route: ZalithRoute) {
         if (route == ZalithRoute.HOME) {
+            if (currentRoute != ZalithRoute.HOME) isNavigatingBack = true
             backStack.clear()
             backStack.add(ZalithRoute.HOME)
         } else if (currentRoute != route) {
+            isNavigatingBack = false
+            backStack.remove(route)
             backStack.add(route)
         }
     }
 
     fun goBack() {
-        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        if (backStack.size > 1) {
+            isNavigatingBack = true
+            backStack.removeAt(backStack.lastIndex)
+        }
     }
 
     if (requestedRoute != null) {
@@ -184,7 +200,7 @@ fun ZalithMainScreen(
             ) {
                 AnimatedVisibility(visible = currentRoute != ZalithRoute.HOME) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { goBack() }) {
+                        IconButton(onClick = { backDispatcher?.onBackPressed() ?: goBack() }) {
                             Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại", modifier = Modifier.size(22.dp))
                         }
                         IconButton(onClick = { navigateTo(ZalithRoute.HOME) }) {
@@ -281,7 +297,32 @@ fun ZalithMainScreen(
             }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                Crossfade(targetState = currentRoute, label = "main_screen_crossfade") { route ->
+                val animDurationMs = if (uiPrefs.animationSpeed <= 0) 0 else ((11 - uiPrefs.animationSpeed.coerceIn(1, 10)) * 32).coerceIn(110, 340)
+                AnimatedContent(
+                    targetState = currentRoute,
+                    transitionSpec = {
+                        if (animDurationMs == 0) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else if (isNavigatingBack) {
+                            (slideInHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                fadeIn(tween(animDurationMs)))
+                                .togetherWith(
+                                    slideOutHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { it / 5 } +
+                                        fadeOut(tween(animDurationMs * 3 / 4)) +
+                                        scaleOut(tween(animDurationMs), targetScale = 0.96f)
+                                )
+                        } else {
+                            (slideInHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { it / 5 } +
+                                fadeIn(tween(animDurationMs)) +
+                                scaleIn(tween(animDurationMs), initialScale = 0.96f))
+                                .togetherWith(
+                                    slideOutHorizontally(tween(animDurationMs, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                        fadeOut(tween(animDurationMs * 3 / 4))
+                                )
+                        }
+                    },
+                    label = "main_screen_transition"
+                ) { route ->
                     when (route) {
                         ZalithRoute.HOME -> {
                             val currentVer = selectedVersion
@@ -342,8 +383,8 @@ fun ZalithMainScreen(
                             },
                             onRefresh = { repository.refreshVersionsAsync() },
                             onOpenDownload = { navigateTo(ZalithRoute.DOWNLOAD) },
-                            onOpenDownloadMod = { modName ->
-                                pendingDownloadModQuery = modName
+                            onOpenDownloadMod = { mod ->
+                                pendingDownloadModTarget = mod
                                 navigateTo(ZalithRoute.DOWNLOAD)
                             }
                         )
@@ -352,8 +393,8 @@ fun ZalithMainScreen(
                             repository = repository,
                             selectedVersionName = selectedVersion,
                             installedVersions = versions,
-                            initialModQuery = pendingDownloadModQuery,
-                            onClearInitialModQuery = { pendingDownloadModQuery = null }
+                            initialModTarget = pendingDownloadModTarget,
+                            onClearInitialModTarget = { pendingDownloadModTarget = null }
                         )
 
                         ZalithRoute.ACCOUNTS -> AccountsScreen(

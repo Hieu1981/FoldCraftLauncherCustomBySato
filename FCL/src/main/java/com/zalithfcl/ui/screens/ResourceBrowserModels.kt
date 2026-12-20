@@ -521,3 +521,117 @@ fun formatFileSize(bytes: Long): String = when {
     bytes >= 1024 -> String.format("%.0f KB", bytes / 1024.0)
     else -> "$bytes B"
 }
+
+suspend fun resolveRemoteProjectForLocalMod(
+    modName: String,
+    modId: String,
+    jarFile: File?,
+    modrinthBaseUrl: String,
+    curseApiKey: String
+): RemoteProjectHit? = withContext(Dispatchers.IO) {
+    val cleanBase = modrinthBaseUrl.trim().trimEnd('/').ifBlank { "https://api.modrinth.com/v2" }
+
+    // 1. Exact SHA-1 lookup on Modrinth
+    if (jarFile != null && jarFile.exists() && jarFile.isFile) {
+        val sha1 = runCatching {
+            val md = java.security.MessageDigest.getInstance("SHA-1")
+            jarFile.inputStream().use { input ->
+                val buf = ByteArray(8192)
+                var read: Int
+                while (input.read(buf).also { read = it } != -1) {
+                    md.update(buf, 0, read)
+                }
+            }
+            md.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+
+        if (!sha1.isNullOrBlank()) {
+            val projectId = runCatching {
+                val conn = (URL("$cleanBase/version_file/$sha1?algorithm=sha1").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                    setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                            .optString("project_id")
+                            .takeIf { it.isNotBlank() }
+                    } else null
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+
+            if (!projectId.isNullOrBlank()) {
+                val hit = runCatching {
+                    val conn = (URL("$cleanBase/project/$projectId").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 7000
+                        readTimeout = 7000
+                        setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                    }
+                    try {
+                        val obj = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                        val slug = obj.optString("slug")
+                        val pType = obj.optString("project_type", "mod")
+                        val catsArr = obj.optJSONArray("categories")
+                        val cats = buildList {
+                            if (catsArr != null) {
+                                for (c in 0 until minOf(catsArr.length(), 4)) add(catsArr.optString(c))
+                            }
+                        }
+                        val galArr = obj.optJSONArray("gallery")
+                        val gal = buildList {
+                            if (galArr != null) {
+                                for (g in 0 until galArr.length()) {
+                                    val u = galArr.optJSONObject(g)?.optString("url")
+                                    if (!u.isNullOrBlank() && u.startsWith("http")) add(u)
+                                }
+                            }
+                        }
+                        RemoteProjectHit(
+                            projectId = obj.optString("id", projectId),
+                            slug = slug,
+                            title = obj.optString("title", modName),
+                            author = "Modrinth",
+                            description = obj.optString("description"),
+                            downloads = obj.optLong("downloads", 0L),
+                            projectType = pType,
+                            platform = SearchPlatform.MODRINTH,
+                            webUrl = "https://modrinth.com/$pType/$slug",
+                            iconUrl = obj.optString("icon_url").takeIf { it.startsWith("http") },
+                            categories = cats,
+                            galleryUrls = gal
+                        )
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull()
+                if (hit != null) return@withContext hit
+            }
+        }
+    }
+
+    // 2. Fallback: search Modrinth by name/id
+    val mrHits = runCatching {
+        searchModrinthProjects(modName.ifBlank { modId }, "mod", cleanBase, sortIndex = "relevance")
+    }.getOrDefault(emptyList())
+    val exactMr = mrHits.firstOrNull {
+        it.slug.equals(modId, ignoreCase = true) || it.title.equals(modName, ignoreCase = true)
+    } ?: mrHits.firstOrNull()
+    if (exactMr != null) return@withContext exactMr
+
+    // 3. Fallback: search CurseForge
+    if (curseApiKey.isNotBlank()) {
+        val cfHits = runCatching {
+            searchCurseForgeProjects(modName.ifBlank { modId }, 6, curseApiKey, sortIndex = "relevance")
+        }.getOrDefault(emptyList())
+        return@withContext cfHits.firstOrNull {
+            it.slug.equals(modId, ignoreCase = true) || it.title.equals(modName, ignoreCase = true)
+        } ?: cfHits.firstOrNull()
+    }
+
+    null
+}

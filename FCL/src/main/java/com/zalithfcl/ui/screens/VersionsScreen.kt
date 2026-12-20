@@ -1,6 +1,15 @@
 package com.zalithfcl.ui.screens
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,7 +112,7 @@ fun VersionsScreen(
     onLaunchVersion: (String) -> Unit,
     onRefresh: () -> Unit,
     onOpenDownload: () -> Unit,
-    onOpenDownloadMod: (String) -> Unit = { onOpenDownload() }
+    onOpenDownloadMod: (LocalModSummary) -> Unit = { onOpenDownload() }
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -116,6 +125,26 @@ fun VersionsScreen(
     var newProfileName by remember { mutableStateOf("") }
     var newProfileDir by remember { mutableStateOf("") }
 
+    var modsCameFromSettings by remember { mutableStateOf(false) }
+
+    fun handleSubBack() {
+        when {
+            managingModsVersionId != null -> {
+                val id = managingModsVersionId
+                managingModsVersionId = null
+                if (modsCameFromSettings && id != null) {
+                    editingVersionId = id
+                }
+                modsCameFromSettings = false
+            }
+            editingVersionId != null -> editingVersionId = null
+        }
+    }
+
+    BackHandler(enabled = managingModsVersionId != null || editingVersionId != null) {
+        handleSubBack()
+    }
+
     LaunchedEffect(initialVersionSettingsId) {
         if (!initialVersionSettingsId.isNullOrBlank()) {
             editingVersionId = initialVersionSettingsId
@@ -123,32 +152,55 @@ fun VersionsScreen(
         }
     }
 
-    editingVersionId?.let { targetId ->
-        VersionSettingsView(
-            repository = repository,
-            versionId = targetId,
-            renderers = renderers,
-            drivers = drivers,
-            javaVersions = javaVersions,
-            onBack = { editingVersionId = null },
-            onOpenMods = {
-                editingVersionId = null
-                managingModsVersionId = targetId
-            }
-        )
-        return
+    val subScreenKey = when {
+        managingModsVersionId != null -> "mods:${managingModsVersionId}"
+        editingVersionId != null -> "settings:${editingVersionId}"
+        else -> "list"
     }
 
-    managingModsVersionId?.let { targetId ->
-        LocalModsView(
-            repository = repository,
-            versionId = targetId,
-            onBack = { managingModsVersionId = null },
-            onOpenDownloadMods = onOpenDownload,
-            onOpenDownloadMod = onOpenDownloadMod
-        )
-        return
-    }
+    AnimatedContent(
+        targetState = subScreenKey,
+        transitionSpec = {
+            val forward = targetState != "list" && (initialState == "list" || targetState.startsWith("mods:"))
+            if (forward) {
+                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(220)))
+                    .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeOut(tween(160)))
+            } else {
+                (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } + fadeIn(tween(220)))
+                    .togetherWith(slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(160)))
+            }
+        },
+        label = "versions_subscreen"
+    ) { key ->
+        when {
+            key.startsWith("settings:") -> {
+                val targetId = key.removePrefix("settings:")
+                VersionSettingsView(
+                    repository = repository,
+                    versionId = targetId,
+                    renderers = renderers,
+                    drivers = drivers,
+                    javaVersions = javaVersions,
+                    onBack = { handleSubBack() },
+                    onOpenMods = {
+                        modsCameFromSettings = true
+                        editingVersionId = null
+                        managingModsVersionId = targetId
+                    }
+                )
+            }
+            key.startsWith("mods:") -> {
+                val targetId = key.removePrefix("mods:")
+                LocalModsView(
+                    repository = repository,
+                    versionId = targetId,
+                    onBack = { handleSubBack() },
+                    onOpenDownloadMods = onOpenDownload,
+                    onOpenDownloadMod = onOpenDownloadMod
+                )
+            }
+            else -> {
+                Box(modifier = Modifier.fillMaxSize()) {
 
     val filtered = remember(versions, query) {
         if (query.isBlank()) versions
@@ -396,6 +448,10 @@ fun VersionsScreen(
             }
         )
     }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -570,7 +626,7 @@ private fun LocalModsView(
     versionId: String,
     onBack: () -> Unit,
     onOpenDownloadMods: () -> Unit,
-    onOpenDownloadMod: (String) -> Unit
+    onOpenDownloadMod: (LocalModSummary) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var mods by remember { mutableStateOf<List<LocalModSummary>>(emptyList()) }
@@ -690,7 +746,7 @@ private fun LocalModsView(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(onClick = { onOpenDownloadMod(mod.name) }) {
+                            IconButton(onClick = { onOpenDownloadMod(mod) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.OpenInNew,
                                     contentDescription = "Đi tới trang tải mod",
