@@ -1,5 +1,7 @@
 package com.zalithfcl.ui.screens
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,18 +59,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.mio.data.Renderer
+import com.mio.skin.IdleAnimation
+import com.mio.skin.SkinRenderer
+import com.mio.skin.SkinTextureLoader
+import com.mio.skin.SkinViewer
+import com.tungsten.fcl.game.TexturesLoader
 import com.tungsten.fclcore.util.platform.MemoryUtils
 import com.zalithfcl.bridge.AccountSummary
 import com.zalithfcl.bridge.RuntimeSettingsSnapshot
 import com.zalithfcl.bridge.VersionSummary
 import com.zalithfcl.ui.theme.ActionMenuSide
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private const val ContentWeight = 7f
 private const val ActionMenuWeight = 3f
@@ -128,6 +143,7 @@ fun HomeScreen(
         DockedActionMenu(
             modifier = mod,
             selectedVersion = selectedVersion,
+            selectedVersionSummary = versions.firstOrNull { it.id == selectedVersion },
             selectedAccount = selectedAccount,
             rendererLabel = rendererLabel,
             javaName = settings.javaName,
@@ -226,6 +242,7 @@ fun HomeScreen(
 private fun DockedActionMenu(
     modifier: Modifier = Modifier,
     selectedVersion: String?,
+    selectedVersionSummary: VersionSummary? = null,
     selectedAccount: AccountSummary?,
     rendererLabel: String,
     javaName: String,
@@ -235,84 +252,140 @@ private fun DockedActionMenu(
     onPickRenderer: () -> Unit,
     onLaunch: () -> Unit
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 2.dp
+    val context = LocalContext.current
+    val skinRenderer = remember(context) {
+        SkinRenderer(context).apply {
+            setAnimation(IdleAnimation(), 0f)
+        }
+    }
+    val textureLoader = remember(skinRenderer) { SkinTextureLoader(skinRenderer) }
+    val skinViewer = remember(context, skinRenderer) {
+        SkinViewer(context).apply {
+            setRenderer(skinRenderer, context.resources.displayMetrics.density)
+        }
+    }
+
+    var avatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(selectedAccount?.id, selectedAccount?.raw) {
+        textureLoader.load(selectedAccount?.raw, false)
+        avatarBitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val acc = selectedAccount?.raw ?: return@runCatching null
+                val skin = TexturesLoader.loadSkinAndCape(acc).skin() ?: return@runCatching null
+                TexturesLoader.toAvatar(skin, 96)
+            }.getOrNull()
+        }
+    }
+
+    DisposableEffect(skinViewer, textureLoader) {
+        skinViewer.onResume()
+        onDispose {
+            skinViewer.onPause()
+            textureLoader.release()
+        }
+    }
+
+    Column(
+        modifier = modifier.padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.Bottom,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        // Upper area: interactive 3D Minecraft Skin Model (Zalith2 style)
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
         ) {
-            // Top: Account Avatar Row (Zalith2 signature)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
+            AndroidView(
+                factory = { skinViewer },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Bottom-right compact card: Account + Version + Circular Play Button
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 2.dp,
+            shadowElevation = 2.dp
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Account Row
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(onClick = onOpenAccounts),
-                    color = MaterialTheme.colorScheme.surfaceContainer
+                        .clickable(onClick = onOpenAccounts)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        val bmp = avatarBitmap
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = selectedAccount?.username,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                filterQuality = FilterQuality.None
+                            )
+                        } else {
                             Icon(
                                 imageVector = Icons.Rounded.AccountCircle,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = selectedAccount?.username ?: "Thêm tài khoản",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = selectedAccount?.typeLabel ?: "Offline / Microsoft",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = selectedAccount?.username ?: "Thêm tài khoản",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = selectedAccount?.typeLabel ?: "Tài khoản offline",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-                // Selected Version Row with quick settings icon
-                Surface(
+                // Selected Version + Gear + Renderer + Circular Play Button
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(onClick = onOpenVersions),
-                    color = MaterialTheme.colorScheme.surfaceContainer
+                        .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    // Version icon with clickable gear badge for version settings
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clickable(onClick = onOpenVersionSettings),
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
                                 .background(MaterialTheme.colorScheme.secondaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
@@ -320,95 +393,88 @@ private fun DockedActionMenu(
                                 imageVector = Icons.Rounded.Layers,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = selectedVersion ?: "Chọn phiên bản",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Java: $javaName",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                        IconButton(onClick = onOpenVersionSettings) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = 2.dp, y = 2.dp)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "Cài đặt phiên bản",
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
                             )
                         }
                     }
-                }
-            }
 
-            // Bottom: Renderer Quick Pill + Signature Launch Button
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onPickRenderer),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // Version name & MC/Renderer subtitle
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenVersions)
+                            .padding(vertical = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Speed,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
                         Text(
-                            text = rendererLabel,
-                            style = MaterialTheme.typography.labelMedium,
+                            text = selectedVersion ?: "Chọn phiên bản",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "Đổi",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val mcVer = selectedVersionSummary?.gameVersion?.takeIf { it.isNotBlank() }
+                            if (mcVer != null) {
+                                Text(
+                                    text = "$mcVer ·",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = rendererLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable(onClick = onPickRenderer)
+                            )
+                        }
                     }
-                }
 
-                Button(
-                    onClick = onLaunch,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "CHƠI NGAY",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    // Circular Play Button (Zalith2 signature)
+                    Surface(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onLaunch),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shadowElevation = 2.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Chơi ngay",
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
