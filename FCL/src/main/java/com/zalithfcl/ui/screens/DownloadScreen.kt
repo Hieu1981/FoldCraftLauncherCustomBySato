@@ -1088,37 +1088,13 @@ fun DownloadScreen(
                             )
                         }
                     }
-                    HorizontalDivider()
-                    OutlinedTextField(
-                        value = modrinthBaseDraft,
-                        onValueChange = { modrinthBaseDraft = it },
-                        label = { Text("Modrinth API URL (Mirror)") },
-                        placeholder = { Text("https://api.modrinth.com/v2") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = curseKeyDraft,
-                        onValueChange = { curseKeyDraft = it },
-                        label = { Text("CurseForge API Key (tuỳ chọn)") },
-                        placeholder = { Text("Dán x-api-key từ console.curseforge.com") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    repository.saveModrinthApiBaseUrl(modrinthBaseDraft)
-                    repository.saveCustomCurseApiKey(curseKeyDraft)
                     showSourceConfigDialog = false
                     if (category != DownloadCategory.GAME) performSearch()
-                }) { Text("Lưu") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSourceConfigDialog = false }) { Text("Đóng") }
+                }) { Text("Đóng") }
             }
         )
     }
