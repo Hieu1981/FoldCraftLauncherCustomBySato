@@ -1569,7 +1569,10 @@ class FclBridgeRepository(private val context: Context) {
             .getString("custom_curse_api_key", "")?.trim().orEmpty()
         if (saved.isNotBlank()) return saved
         val builtIn = runCatching { context.getString(com.tungsten.fcl.R.string.curse_api_key) }.getOrDefault("")
-        return if (builtIn.equals("null", ignoreCase = true)) "" else builtIn.trim()
+        if (builtIn.isNotBlank() && !builtIn.equals("null", ignoreCase = true)) {
+            return builtIn.trim()
+        }
+        return "\$2a\$10\$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm"
     }
 
     fun saveCustomCurseApiKey(key: String) {
@@ -1582,7 +1585,7 @@ class FclBridgeRepository(private val context: Context) {
 
     fun getDefaultSearchPlatform(): String =
         context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
-            .getString("default_search_platform", "modrinth") ?: "modrinth"
+            .getString("default_search_platform", "all") ?: "all"
 
     fun saveDefaultSearchPlatform(platform: String) {
         context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
