@@ -161,10 +161,15 @@ fun ZalithMainScreen(
     val downloadProgress by repository.downloadProgress.collectAsStateWithLifecycle()
     val hiddenTaskDialogs by BackgroundTaskDialogs.hidden.collectAsStateWithLifecycle()
     val announcement by repository.announcement.collectAsStateWithLifecycle()
+    var startupUpdatePrompt by remember { mutableStateOf<com.zalithfcl.bridge.UpdateCheckResult?>(null) }
     val totalTaskCount = downloadTasks.size + hiddenTaskDialogs.size
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         repository.checkRemoteAnnouncement()
+        repository.checkUpdateChannel(com.zalithfcl.bridge.UpdateChannel.CUSTOM_MOD)
+            .onSuccess { res ->
+                if (res != null) startupUpdatePrompt = res
+            }
     }
 
     val rendererLabel = remember(renderers, settings.rendererId) {
@@ -601,6 +606,59 @@ fun ZalithMainScreen(
                     androidx.compose.material3.Button(
                         onClick = { repository.dismissAnnouncement(msg.id, doNotShowAgain = true) }
                     ) { Text("Không hiện lại") }
+                }
+            )
+        }
+
+        startupUpdatePrompt?.let { info ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { startupUpdatePrompt = null },
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(info.title, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Phiên bản mới • ${info.versionTag}" + if (info.isPrerelease) " • Bản xem trước" else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(info.notes, style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            repository.ignoreUpdateTag(info.channel, info.versionTag)
+                            startupUpdatePrompt = null
+                        }
+                    ) { Text("Bỏ qua") }
+                },
+                confirmButton = {
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            startupUpdatePrompt = null
+                            if (!info.apkDownloadUrl.isNullOrBlank()) {
+                                repository.downloadAndInstallApk(context, info.apkDownloadUrl, info.title)
+                            } else {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(info.pageUrl)
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    ) { Text("Cập nhật") }
                 }
             )
         }

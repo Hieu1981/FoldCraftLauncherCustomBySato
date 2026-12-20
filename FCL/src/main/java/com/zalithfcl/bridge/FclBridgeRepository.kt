@@ -1414,19 +1414,57 @@ class FclBridgeRepository(private val context: Context) {
         }.getOrElse { "Lỗi kiểm tra Vulkan: ${it.message}" }
     }
 
+    private fun githubApiGet(urlStr: String): String {
+        val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 10000
+            setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        return try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) error("HTTP $code: ${text.take(120)}")
+            text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun isRemoteTagNewer(remoteTag: String, currentTag: String): Boolean {
+        val cleanRemote = remoteTag.trim().lowercase().removePrefix("v")
+        val cleanCurrent = currentTag.trim().lowercase().removePrefix("v")
+        if (cleanRemote == cleanCurrent) return false
+        val rNums = Regex("\\d+").findAll(cleanRemote).mapNotNull { it.value.toIntOrNull() }.toList()
+        val cNums = Regex("\\d+").findAll(cleanCurrent).mapNotNull { it.value.toIntOrNull() }.toList()
+        if (rNums.isNotEmpty() && cNums.isNotEmpty()) {
+            val maxLen = maxOf(rNums.size, cNums.size)
+            for (i in 0 until maxLen) {
+                val r = rNums.getOrElse(i) { 0 }
+                val c = cNums.getOrElse(i) { 0 }
+                if (r != c) return r > c
+            }
+            // Same numeric parts: stable > beta/alpha
+            val rPre = cleanRemote.contains("alpha") || cleanRemote.contains("beta") || cleanRemote.contains("rc")
+            val cPre = cleanCurrent.contains("alpha") || cleanCurrent.contains("beta") || cleanCurrent.contains("rc")
+            return !rPre && cPre
+        }
+        return cleanRemote != cleanCurrent
+    }
+
     suspend fun checkUpdateChannel(channel: UpdateChannel): Result<UpdateCheckResult?> = withContext(Dispatchers.IO) {
         runCatching {
             val prefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
             when (channel) {
                 UpdateChannel.ZALITH2 -> {
-                    val res = NetworkUtils.doGet(
-                        NetworkUtils.toURL("https://api.github.com/repos/ZalithLauncher/ZalithLauncher2/releases?per_page=5")
-                    )
+                    val res = githubApiGet("https://api.github.com/repos/ZalithLauncher/ZalithLauncher2/releases?per_page=5")
                     val arr = com.google.gson.JsonParser.parseString(res).asJsonArray
                     if (arr.size() == 0) return@runCatching null
                     val rel = arr[0].asJsonObject
                     val tag = rel.get("tag_name")?.asString ?: return@runCatching null
-                    if (tag.removePrefix("v") == "2.9.3") return@runCatching null
+                    if (!isRemoteTagNewer(tag, "2.9.3")) return@runCatching null
                     if (prefs.getString("ignore_update_zl2", null) == tag) return@runCatching null
                     val prerelease = rel.get("prerelease")?.asBoolean == true
                     val htmlUrl = rel.get("html_url")?.asString ?: "https://github.com/ZalithLauncher/ZalithLauncher2/releases"
@@ -1459,7 +1497,7 @@ class FclBridgeRepository(private val context: Context) {
                     val versions: ArrayList<com.tungsten.fcl.upgrade.RemoteVersion> =
                         com.tungsten.fclcore.util.gson.JsonUtils.GSON.fromJson(res, type)
                     val latest = versions
-                        .filter { it.versionCode > 1353 }
+                        .filter { it.versionCode > com.tungsten.fcl.BuildConfig.VERSION_CODE }
                         .maxByOrNull { it.versionCode }
                         ?: return@runCatching null
                     val tag = latest.versionName ?: latest.versionCode.toString()
@@ -1479,14 +1517,17 @@ class FclBridgeRepository(private val context: Context) {
                 }
 
                 UpdateChannel.CUSTOM_MOD -> {
-                    val res = NetworkUtils.doGet(
-                        NetworkUtils.toURL("https://api.github.com/repos/Hieu1981/FoldCraftLauncherModUibySato/releases?per_page=5")
-                    )
+                    val res = githubApiGet("https://api.github.com/repos/Hieu1981/FoldCraftLauncherModUibySato/releases?per_page=10")
                     val arr = com.google.gson.JsonParser.parseString(res).asJsonArray
                     if (arr.size() == 0) return@runCatching null
-                    val rel = arr[0].asJsonObject
+                    val rel = arr
+                        .map { it.asJsonObject }
+                        .firstOrNull { obj ->
+                            val draft = obj.get("draft")?.asBoolean == true
+                            val t = obj.get("tag_name")?.asString.orEmpty()
+                            !draft && t.isNotBlank() && isRemoteTagNewer(t, com.tungsten.fcl.BuildConfig.VERSION_NAME)
+                        } ?: return@runCatching null
                     val tag = rel.get("tag_name")?.asString ?: return@runCatching null
-                    if (tag.equals(com.tungsten.fcl.BuildConfig.VERSION_NAME, ignoreCase = true)) return@runCatching null
                     if (prefs.getString("ignore_update_mod", null) == tag) return@runCatching null
                     val prerelease = rel.get("prerelease")?.asBoolean == true
                     val htmlUrl = rel.get("html_url")?.asString
