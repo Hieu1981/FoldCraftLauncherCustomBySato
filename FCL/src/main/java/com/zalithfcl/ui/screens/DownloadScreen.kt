@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,8 +49,11 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -426,372 +432,546 @@ fun DownloadScreen(
                         }
                     }
                 )
-            } else {
+            } else if (category == DownloadCategory.GAME) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text(category.placeholder) },
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (category == DownloadCategory.GAME) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GameVerFilter.entries.forEach { f ->
+                                FilterChip(
+                                    selected = verFilter == f,
+                                    onClick = { verFilter = f },
+                                    label = { Text(f.label) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text("Tìm kiếm") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.weight(1f)
+                        )
                         IconButton(onClick = { loadGameVersions() }) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
                         }
-                    } else {
-                        Button(
-                            onClick = { performSearch() },
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.height(54.dp)
-                        ) { Text("Tìm") }
-                    }
-                    IconButton(onClick = {
-                        modrinthBaseDraft = repository.getModrinthApiBaseUrl()
-                        curseKeyDraft = repository.getEffectiveCurseApiKey()
-                        showSourceConfigDialog = true
-                    }) {
-                        Icon(Icons.Rounded.Tune, contentDescription = "Tùy chỉnh nguồn tìm & tải")
-                    }
-                }
-
-                if (category == DownloadCategory.GAME) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GameVerFilter.entries.forEach { f ->
-                            FilterChip(
-                                selected = verFilter == f,
-                                onClick = { verFilter = f },
-                                label = { Text(f.label) }
-                            )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SearchPlatform.entries.forEach { platform ->
-                            FilterChip(
-                                selected = searchPlatform == platform,
-                                onClick = { searchPlatform = platform },
-                                label = { Text(platform.label) }
-                            )
-                        }
-                        val hasActiveFilter = filterMcVersion != null || filterLoader != null || filterSort != "downloads"
-                        FilterChip(
-                            selected = showSearchFilters || hasActiveFilter,
-                            onClick = { showSearchFilters = !showSearchFilters },
-                            leadingIcon = {
-                                Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            label = {
-                                val badge = listOfNotNull(filterMcVersion, filterLoader).joinToString(" · ")
-                                Text(if (badge.isNotBlank()) "Bộ lọc: $badge" else "Bộ lọc")
-                            }
-                        )
-                        if (category == DownloadCategory.MODPACK) {
-                            val act = context as? FCLActivity
-                            FilledTonalButton(
-                                onClick = {
-                                    if (act != null) {
-                                        repository.pickAndInstallLocalModpack(act) { file, defaultName ->
-                                            modpackNameDraft = defaultName
-                                            localModpackTarget = file to defaultName
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(" Từ file")
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    urlModpackDraft = ""
-                                    urlModpackNameDraft = ""
-                                    showUrlModpackDialog = true
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(" Từ URL")
-                            }
+                        IconButton(onClick = { showSourceConfigDialog = true }) {
+                            Icon(Icons.Rounded.Tune, contentDescription = "Nguồn tải")
                         }
                     }
 
-                    if (showSearchFilters) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                    when {
+                        isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                        errorMessage != null -> Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
                         ) {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // Sort row
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                Spacer(modifier = Modifier.height(10.dp))
+                                FilledTonalButton(onClick = { loadGameVersions() }) { Text("Thử lại") }
+                            }
+                        }
+                        else -> {
+                            val filtered = remember(remoteGameVersions, verFilter, query) {
+                                remoteGameVersions.filter { item ->
+                                    val typeMatch = when (verFilter) {
+                                        GameVerFilter.RELEASE -> item.type == ComponentRemoteVersion.Type.RELEASE
+                                        GameVerFilter.SNAPSHOT -> item.type == ComponentRemoteVersion.Type.SNAPSHOT || item.type == ComponentRemoteVersion.Type.PENDING
+                                        GameVerFilter.OLD -> item.type == ComponentRemoteVersion.Type.OLD
+                                    }
+                                    typeMatch && (query.isBlank() || item.id.contains(query, ignoreCase = true))
+                                }
+                            }
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(bottom = 12.dp)
+                            ) {
+                                items(filtered, key = { it.id }) { item ->
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                installTarget = item
+                                                customInstanceName = item.id
+                                            },
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(item.id, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    text = when (item.type) {
+                                                        ComponentRemoteVersion.Type.RELEASE -> "Bản phát hành chính thức"
+                                                        ComponentRemoteVersion.Type.SNAPSHOT -> "Bản thử nghiệm (Snapshot)"
+                                                        ComponentRemoteVersion.Type.OLD -> "Bản cổ điển"
+                                                        else -> item.type.name
+                                                    },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    installTarget = item
+                                                    customInstanceName = item.id
+                                                },
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Text(" Cài đặt")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Zalith Launcher 2 signature 2-column resource browser (Left ~68% Results, Right ~32% Filter Sidebar)
+                var expandVersionPicker by remember { mutableStateOf(false) }
+                var versionSearchDraft by remember { mutableStateOf("") }
+                var expandPlatform by remember { mutableStateOf(false) }
+                var expandSort by remember { mutableStateOf(false) }
+                var expandLoader by remember { mutableStateOf(false) }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Left: Results List
+                    Box(
+                        modifier = Modifier
+                            .weight(0.68f)
+                            .fillMaxHeight()
+                    ) {
+                        when {
+                            isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                            errorMessage != null -> Surface(
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Text("Sắp xếp:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                    listOf("downloads" to "Phổ biến", "updated" to "Mới cập nhật", "relevance" to "Liên quan").forEach { (key, label) ->
+                                    Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    FilledTonalButton(onClick = { performSearch() }) { Text("Thử lại") }
+                                }
+                            }
+                            results.isEmpty() -> Surface(
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("Không tìm thấy kết quả phù hợp", style = MaterialTheme.typography.titleSmall)
+                                }
+                            }
+                            else -> LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(bottom = 12.dp)
+                            ) {
+                                items(results, key = { "${it.platform.id}_${it.projectId}" }) { hit ->
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { openProjectDetail(hit) },
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            RemoteImage(
+                                                url = hit.iconUrl,
+                                                contentDescription = hit.title,
+                                                modifier = Modifier
+                                                    .size(56.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                                                placeholder = {
+                                                    Icon(category.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                }
+                                            )
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = hit.title,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    val badgeColor = if (hit.platform == SearchPlatform.CURSEFORGE) {
+                                                        androidx.compose.ui.graphics.Color(0xFFF16436)
+                                                    } else {
+                                                        androidx.compose.ui.graphics.Color(0xFF1BD96A)
+                                                    }
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = badgeColor
+                                                    ) {
+                                                        Text(
+                                                            text = hit.platform.label,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = androidx.compose.ui.graphics.Color.White,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(hit.author, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    Text(formatDownloadsCount(hit.downloads), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                Text(
+                                                    text = hit.description,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (hit.categories.isNotEmpty()) {
+                                                    Text(
+                                                        text = hit.categories.joinToString("  "),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Surface(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { openProjectDetail(hit) },
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Rounded.Download, contentDescription = "Tải", modifier = Modifier.size(20.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right: Zalith2-style Filter Sidebar
+                    Column(
+                        modifier = Modifier
+                            .weight(0.32f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // 1. Search by name pill
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            placeholder = { Text("Tìm kiếm tên") },
+                            singleLine = true,
+                            trailingIcon = {
+                                IconButton(onClick = { performSearch() }) {
+                                    Icon(Icons.Rounded.Search, contentDescription = "Tìm")
+                                }
+                            },
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        // 2. Expandable "Phiên bản trò chơi" selector (đóng/mở chọn phiên bản)
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            expandVersionPicker = !expandVersionPicker
+                                            if (expandVersionPicker && remoteGameVersions.isEmpty()) {
+                                                repository.fetchRemoteGameVersions { res ->
+                                                    res.onSuccess { remoteGameVersions = it }
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = filterMcVersion ?: "Phiên bản trò chơi",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (filterMcVersion != null) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (filterMcVersion != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (expandVersionPicker) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (filterMcVersion != null) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Bỏ lọc phiên bản",
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clickable { filterMcVersion = null },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                AnimatedVisibility(visible = expandVersionPicker) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = versionSearchDraft,
+                                            onValueChange = { versionSearchDraft = it },
+                                            placeholder = { Text("Tìm phiên bản (vd: 1.21.1)") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        val activeGameVer = installedVersions.firstOrNull { it.id == selectedVersionName }?.gameVersion
+                                        val allMcVers = remember(remoteGameVersions, activeGameVer) {
+                                            buildList {
+                                                if (!activeGameVer.isNullOrBlank()) add(activeGameVer)
+                                                addAll(listOf("1.21.4", "1.21.3", "1.21.1", "1.21", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.19.2", "1.18.2", "1.16.5", "1.12.2"))
+                                                remoteGameVersions
+                                                    .filter { it.type == ComponentRemoteVersion.Type.RELEASE }
+                                                    .forEach { add(it.id) }
+                                            }.distinct()
+                                        }
+                                        val matchedVers = remember(allMcVers, versionSearchDraft) {
+                                            if (versionSearchDraft.isBlank()) allMcVers.take(24)
+                                            else allMcVers.filter { it.contains(versionSearchDraft.trim(), ignoreCase = true) }.take(24)
+                                        }
+                                        FlowRow(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 170.dp)
+                                                .verticalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = filterMcVersion == null,
+                                                onClick = {
+                                                    filterMcVersion = null
+                                                    expandVersionPicker = false
+                                                },
+                                                label = { Text("Tất cả") }
+                                            )
+                                            matchedVers.forEach { ver ->
+                                                FilterChip(
+                                                    selected = filterMcVersion == ver,
+                                                    onClick = {
+                                                        filterMcVersion = ver
+                                                        expandVersionPicker = false
+                                                    },
+                                                    label = { Text(if (ver == activeGameVer) "$ver ★" else ver) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3. Expandable "Nền tảng tìm kiếm" card
+                        FilterAccordionCard(
+                            title = "Nền tảng tìm kiếm",
+                            selectedBadge = searchPlatform.label,
+                            expanded = expandPlatform,
+                            onToggle = { expandPlatform = !expandPlatform }
+                        ) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SearchPlatform.entries.forEach { platform ->
+                                    FilterChip(
+                                        selected = searchPlatform == platform,
+                                        onClick = { searchPlatform = platform },
+                                        label = { Text(platform.label) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 4. Expandable "Sắp xếp theo" card
+                        val sortLabel = when (filterSort) {
+                            "updated" -> "Mới cập nhật"
+                            "relevance" -> "Liên quan"
+                            else -> "Phổ biến"
+                        }
+                        FilterAccordionCard(
+                            title = "Sắp xếp theo",
+                            selectedBadge = sortLabel,
+                            expanded = expandSort,
+                            onToggle = { expandSort = !expandSort }
+                        ) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("downloads" to "Phổ biến", "updated" to "Mới cập nhật", "relevance" to "Liên quan").forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = filterSort == key,
+                                        onClick = { filterSort = key },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+                        }
+
+                        // 5. Expandable "Trình khởi chạy mod" / "Hỗ trợ Shader" card
+                        val loaderOptions = when (category) {
+                            DownloadCategory.MOD, DownloadCategory.MODPACK -> listOf(
+                                "fabric" to "Fabric",
+                                "forge" to "Forge",
+                                "neoforge" to "NeoForge",
+                                "quilt" to "Quilt"
+                            )
+                            DownloadCategory.SHADERS -> listOf(
+                                "iris" to "Iris",
+                                "optifine" to "OptiFine",
+                                "canvas" to "Canvas"
+                            )
+                            else -> emptyList()
+                        }
+                        if (loaderOptions.isNotEmpty()) {
+                            val loaderTitle = if (category == DownloadCategory.SHADERS) "Hỗ trợ Shader" else "Trình khởi chạy mod"
+                            val loaderBadge = loaderOptions.firstOrNull { it.first == filterLoader }?.second ?: "Chưa chọn gì"
+                            FilterAccordionCard(
+                                title = loaderTitle,
+                                selectedBadge = loaderBadge,
+                                expanded = expandLoader,
+                                onToggle = { expandLoader = !expandLoader }
+                            ) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FilterChip(
+                                        selected = filterLoader == null,
+                                        onClick = { filterLoader = null },
+                                        label = { Text("Tất cả") }
+                                    )
+                                    loaderOptions.forEach { (key, label) ->
                                         FilterChip(
-                                            selected = filterSort == key,
-                                            onClick = { filterSort = key },
+                                            selected = filterLoader == key,
+                                            onClick = { filterLoader = if (filterLoader == key) null else key },
                                             label = { Text(label) }
                                         )
                                     }
                                 }
-
-                                // MC version filter row
-                                val activeGameVer = installedVersions.firstOrNull { it.id == selectedVersionName }?.gameVersion
-                                val mcPresets = buildList {
-                                    if (!activeGameVer.isNullOrBlank()) add(activeGameVer)
-                                    addAll(listOf("1.21.4", "1.21.1", "1.20.4", "1.20.1", "1.19.2", "1.18.2", "1.16.5", "1.12.2"))
-                                }.distinct()
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("Phiên bản:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                    FilterChip(
-                                        selected = filterMcVersion == null,
-                                        onClick = { filterMcVersion = null },
-                                        label = { Text("Tất cả") }
-                                    )
-                                    mcPresets.forEach { ver ->
-                                        FilterChip(
-                                            selected = filterMcVersion == ver,
-                                            onClick = { filterMcVersion = if (filterMcVersion == ver) null else ver },
-                                            label = { Text(if (ver == activeGameVer) "$ver (Đang chọn)" else ver) }
-                                        )
-                                    }
-                                }
-
-                                // Loader / Shader compatibility filter row
-                                val loaderOptions = when (category) {
-                                    DownloadCategory.MOD, DownloadCategory.MODPACK -> listOf(
-                                        "fabric" to "Fabric",
-                                        "forge" to "Forge",
-                                        "neoforge" to "NeoForge",
-                                        "quilt" to "Quilt"
-                                    )
-                                    DownloadCategory.SHADERS -> listOf(
-                                        "iris" to "Iris",
-                                        "optifine" to "OptiFine",
-                                        "canvas" to "Canvas"
-                                    )
-                                    else -> emptyList()
-                                }
-                                if (loaderOptions.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            if (category == DownloadCategory.SHADERS) "Hỗ trợ Shader:" else "Mod Loader:",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        FilterChip(
-                                            selected = filterLoader == null,
-                                            onClick = { filterLoader = null },
-                                            label = { Text("Tất cả") }
-                                        )
-                                        loaderOptions.forEach { (key, label) ->
-                                            FilterChip(
-                                                selected = filterLoader == key,
-                                                onClick = { filterLoader = if (filterLoader == key) null else key },
-                                                label = { Text(label) }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                when {
-                    isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
-                    errorMessage != null -> Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
-                            Spacer(modifier = Modifier.height(10.dp))
-                            FilledTonalButton(onClick = {
-                                if (category == DownloadCategory.GAME) loadGameVersions() else performSearch()
-                            }) { Text("Thử lại") }
-                        }
-                    }
-                    category == DownloadCategory.GAME -> {
-                        val filtered = remember(remoteGameVersions, verFilter, query) {
-                            remoteGameVersions.filter { item ->
-                                val typeMatch = when (verFilter) {
-                                    GameVerFilter.RELEASE -> item.type == ComponentRemoteVersion.Type.RELEASE
-                                    GameVerFilter.SNAPSHOT -> item.type == ComponentRemoteVersion.Type.SNAPSHOT || item.type == ComponentRemoteVersion.Type.PENDING
-                                    GameVerFilter.OLD -> item.type == ComponentRemoteVersion.Type.OLD
-                                }
-                                typeMatch && (query.isBlank() || item.id.contains(query, ignoreCase = true))
                             }
                         }
 
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            contentPadding = PaddingValues(bottom = 12.dp)
-                        ) {
-                            items(filtered, key = { it.id }) { item ->
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            installTarget = item
-                                            customInstanceName = item.id
-                                        },
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(item.id, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                            Text(
-                                                text = when (item.type) {
-                                                    ComponentRemoteVersion.Type.RELEASE -> "Bản phát hành chính thức"
-                                                    ComponentRemoteVersion.Type.SNAPSHOT -> "Bản thử nghiệm (Snapshot)"
-                                                    ComponentRemoteVersion.Type.OLD -> "Bản cổ điển"
-                                                    else -> item.type.name
-                                                },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        FilledTonalButton(
-                                            onClick = {
-                                                installTarget = item
-                                                customInstanceName = item.id
-                                            },
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Text(" Cài đặt")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(bottom = 12.dp)
-                        ) {
-                            items(results, key = { "${it.platform.id}_${it.projectId}" }) { hit ->
-                                Card(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { openProjectDetail(hit) },
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        RemoteImage(
-                                            url = hit.iconUrl,
-                                            contentDescription = hit.title,
-                                            modifier = Modifier
-                                                .size(52.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
-                                            placeholder = {
-                                                Icon(category.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                                            }
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(hit.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(hit.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            Row(
-                                                modifier = Modifier.padding(top = 4.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                                ) {
-                                                    Text(
-                                                        hit.platform.label,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                }
-                                                Text(
-                                                    "bởi ${hit.author} • ${formatDownloadsCount(hit.downloads)} lượt tải",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                        if (category == DownloadCategory.MODPACK) {
+                            val act = context as? FCLActivity
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (act != null) {
+                                            repository.pickAndInstallLocalModpack(act) { file, defaultName ->
+                                                modpackNameDraft = defaultName
+                                                localModpackTarget = file to defaultName
                                             }
                                         }
-                                        FilledTonalButton(
-                                            onClick = { openProjectDetail(hit) },
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            Text("Chi tiết")
-                                        }
-                                    }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Từ file")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        urlModpackDraft = ""
+                                        urlModpackNameDraft = ""
+                                        showUrlModpackDialog = true
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text(" Từ URL")
                                 }
                             }
                         }
                     }
                 }
             }
-        }
         }
     }
 
@@ -1340,6 +1520,59 @@ private fun ProjectDetailView(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterAccordionCard(
+    title: String,
+    selectedBadge: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = selectedBadge,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Box(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                    content()
                 }
             }
         }
