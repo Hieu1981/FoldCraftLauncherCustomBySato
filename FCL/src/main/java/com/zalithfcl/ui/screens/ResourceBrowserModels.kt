@@ -612,26 +612,99 @@ suspend fun resolveRemoteProjectForLocalMod(
                 if (hit != null) return@withContext hit
             }
         }
+
+        // 2. Exact Murmur2 Fingerprint lookup on CurseForge (same algorithm as FCLCore)
+        if (curseApiKey.isNotBlank()) {
+            val cfModId = runCatching {
+                val fingerprint = com.tungsten.fclcore.mod.curse.CurseForgeRemoteModRepository
+                    .calculateFingerprint(jarFile.toPath())
+                val conn = (URL("https://api.curseforge.com/v1/fingerprints/432").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 7000
+                    readTimeout = 7000
+                    setRequestProperty("x-api-key", curseApiKey)
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                }
+                try {
+                    conn.outputStream.use { os ->
+                        os.write("{\"fingerprints\":[$fingerprint]}".toByteArray(Charsets.UTF_8))
+                    }
+                    if (conn.responseCode in 200..299) {
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        val exactMatches = JSONObject(body)
+                            .optJSONObject("data")
+                            ?.optJSONArray("exactMatches")
+                        if (exactMatches != null && exactMatches.length() > 0) {
+                            exactMatches.optJSONObject(0)?.optLong("id", 0L)?.takeIf { it > 0L }
+                        } else null
+                    } else null
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+
+            if (cfModId != null) {
+                val cfHit = runCatching {
+                    val conn = (URL("https://api.curseforge.com/v1/mods/$cfModId").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 7000
+                        readTimeout = 7000
+                        setRequestProperty("x-api-key", curseApiKey)
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    try {
+                        val obj = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).getJSONObject("data")
+                        val authors = obj.optJSONArray("authors")
+                        val authorName = if (authors != null && authors.length() > 0) {
+                            authors.getJSONObject(0).optString("name", "CurseForge")
+                        } else "CurseForge"
+                        val webUrl = obj.optJSONObject("links")?.optString("websiteUrl").orEmpty()
+                            .ifBlank { "https://www.curseforge.com/minecraft/mc-mods/${obj.optString("slug")}" }
+                        val iconUrl = obj.optJSONObject("logo")?.optString("thumbnailUrl")
+                            ?.takeIf { it.startsWith("http") }
+                            ?: obj.optJSONObject("logo")?.optString("url")?.takeIf { it.startsWith("http") }
+                        RemoteProjectHit(
+                            projectId = obj.optLong("id").toString(),
+                            slug = obj.optString("slug"),
+                            title = obj.optString("name", modName),
+                            author = authorName,
+                            description = obj.optString("summary"),
+                            downloads = obj.optLong("downloadCount", 0L),
+                            projectType = "curseforge",
+                            platform = SearchPlatform.CURSEFORGE,
+                            webUrl = webUrl,
+                            iconUrl = iconUrl
+                        )
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull()
+                if (cfHit != null) return@withContext cfHit
+            }
+        }
     }
 
-    // 2. Fallback: search Modrinth by name/id
+    // 3. Fallback: search Modrinth & CurseForge by name/id, preferring exact title/slug match
+    val queryText = modName.ifBlank { modId }.trim()
+    if (queryText.isBlank()) return@withContext null
+
     val mrHits = runCatching {
-        searchModrinthProjects(modName.ifBlank { modId }, "mod", cleanBase, sortIndex = "relevance")
+        searchModrinthProjects(queryText, "mod", cleanBase, sortIndex = "downloads")
     }.getOrDefault(emptyList())
-    val exactMr = mrHits.firstOrNull {
-        it.slug.equals(modId, ignoreCase = true) || it.title.equals(modName, ignoreCase = true)
-    } ?: mrHits.firstOrNull()
-    if (exactMr != null) return@withContext exactMr
-
-    // 3. Fallback: search CurseForge
-    if (curseApiKey.isNotBlank()) {
-        val cfHits = runCatching {
-            searchCurseForgeProjects(modName.ifBlank { modId }, 6, curseApiKey, sortIndex = "relevance")
+    val cfHits = if (curseApiKey.isNotBlank()) {
+        runCatching {
+            searchCurseForgeProjects(queryText, 6, curseApiKey, sortIndex = "downloads")
         }.getOrDefault(emptyList())
-        return@withContext cfHits.firstOrNull {
-            it.slug.equals(modId, ignoreCase = true) || it.title.equals(modName, ignoreCase = true)
-        } ?: cfHits.firstOrNull()
-    }
+    } else emptyList()
 
-    null
+    val combined = (mrHits + cfHits).sortedByDescending { it.downloads }
+    combined.firstOrNull {
+        it.slug.equals(modId, ignoreCase = true) ||
+            it.title.equals(modName, ignoreCase = true)
+    } ?: combined.firstOrNull {
+        it.title.contains(modName, ignoreCase = true) ||
+            (modId.isNotBlank() && it.slug.contains(modId, ignoreCase = true))
+    } ?: combined.firstOrNull()
 }
