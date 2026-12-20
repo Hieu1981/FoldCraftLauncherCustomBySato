@@ -182,7 +182,10 @@ data class LocalModSummary(
     val version: String,
     val author: String,
     val isActive: Boolean,
-    val raw: LocalModFile
+    val raw: LocalModFile,
+    val modId: String = "",
+    val loaderName: String = "",
+    val iconBytes: ByteArray? = null
 )
 
 data class OAuthLoginState(
@@ -585,6 +588,20 @@ class FclBridgeRepository(private val context: Context) {
         return readSettingsSnapshot(vs)
     }
 
+    fun setVersionUsesGlobal(versionId: String, usesGlobal: Boolean) {
+        runCatching {
+            val repo = currentProfile().repository
+            if (usesGlobal) {
+                repo.globalizeVersionSetting(versionId)
+            } else {
+                repo.specializeVersionSetting(versionId)
+            }
+            refreshAll()
+        }.onFailure {
+            toast("Lỗi lưu cài đặt phiên bản: ${it.message}")
+        }
+    }
+
     fun updateVersionSetting(versionId: String, block: VersionSetting.() -> Unit) {
         runCatching {
             currentProfile().getVersionSetting(versionId).block()
@@ -599,17 +616,54 @@ class FclBridgeRepository(private val context: Context) {
             val manager = currentProfile().repository.getModManager(versionId)
             manager.refreshMods()
             manager.mods.map { mod ->
+                val iconBytes = extractModIconBytes(mod)
+                val loaderLabel = when (mod.modLoaderType?.name) {
+                    "FABRIC" -> "Fabric"
+                    "FORGE" -> "Forge"
+                    "NEO_FORGED" -> "NeoForge"
+                    "QUILT" -> "Quilt"
+                    "LITE_LOADER" -> "LiteLoader"
+                    else -> ""
+                }
                 LocalModSummary(
                     fileName = mod.fileName ?: "-",
                     name = mod.name ?: mod.fileName ?: "-",
                     version = mod.version ?: "",
                     author = mod.authors ?: "",
                     isActive = mod.isActive,
-                    raw = mod
+                    raw = mod,
+                    modId = mod.id ?: "",
+                    loaderName = loaderLabel,
+                    iconBytes = iconBytes
                 )
             }.sortedBy { it.name.lowercase() }
         }.getOrDefault(emptyList())
     }
+
+    private fun extractModIconBytes(mod: com.tungsten.fclcore.mod.LocalModFile): ByteArray? = runCatching {
+        val file = mod.file?.toFile() ?: return@runCatching null
+        if (!file.exists() || !file.isFile) return@runCatching null
+        java.util.zip.ZipFile(file).use { zip ->
+            val candidates = buildList {
+                val logo = mod.logoPath?.trim()?.trimStart('/')
+                if (!logo.isNullOrBlank()) add(logo)
+                val id = mod.id?.trim()
+                if (!id.isNullOrBlank()) {
+                    add("assets/$id/icon.png")
+                    add("assets/$id/logo.png")
+                }
+                add("icon.png")
+                add("logo.png")
+            }
+            for (entryPath in candidates) {
+                val entry = zip.getEntry(entryPath) ?: continue
+                if (!entry.isDirectory && entry.size in 1..(2 * 1024 * 1024)) {
+                    return@runCatching zip.getInputStream(entry).use { it.readBytes() }
+                }
+            }
+            null
+        }
+    }.getOrNull()
 
     suspend fun toggleMod(versionId: String, mod: LocalModSummary) = withContext(Dispatchers.IO) {
         runCatching {

@@ -228,12 +228,11 @@ fun SettingsScreen(
             when (selectedTab) {
                 SettingsTab.RENDERER -> {
                     SettingsSectionCard("Renderer đồ họa (FCL)") {
-                        val configurableRenderers = remember(renderers) {
-                            renderers.filter { repository.hasRendererConfig(it) }
-                        }
+                        val selectedRendererObj = renderers.firstOrNull { it.id == settings.rendererId }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             renderers.forEach { r ->
-                                val configurable = configurableRenderers.any { it.id == r.id }
+                                val configurable = repository.hasRendererConfig(r)
+                                val chipLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else r.name
                                 FilterChip(
                                     selected = settings.rendererId == r.id,
                                     onClick = { onUpdateGlobalSetting { renderer = r.id } },
@@ -246,29 +245,24 @@ fun SettingsScreen(
                                             )
                                         }
                                     } else null,
-                                    label = { Text(r.name) }
+                                    label = { Text(chipLabel) }
                                 )
                             }
                         }
-                        if (configurableRenderers.isNotEmpty()) {
+                        if (selectedRendererObj != null && repository.hasRendererConfig(selectedRendererObj)) {
+                            val selectedLabel = if (selectedRendererObj.source.isNotBlank()) {
+                                "${selectedRendererObj.name} (${selectedRendererObj.source})"
+                            } else {
+                                "${selectedRendererObj.name} (Tích hợp)"
+                            }
                             HorizontalDivider()
-                            Text(
-                                "Tùy chỉnh cài đặt Renderer hỗ trợ",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                configurableRenderers.forEach { r ->
-                                    FilledTonalButton(
-                                        onClick = { repository.openRendererConfigDialog(context, r) },
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Cài đặt ${r.name}")
-                                    }
-                                }
+                            FilledTonalButton(
+                                onClick = { repository.openRendererConfigDialog(context, selectedRendererObj) },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Cài đặt $selectedLabel")
                             }
                         }
                         HorizontalDivider()

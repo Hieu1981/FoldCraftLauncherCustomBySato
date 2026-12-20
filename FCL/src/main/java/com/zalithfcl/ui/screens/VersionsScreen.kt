@@ -1,8 +1,12 @@
 package com.zalithfcl.ui.screens
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -59,6 +64,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,7 +102,8 @@ fun VersionsScreen(
     onSelectVersion: (String) -> Unit,
     onLaunchVersion: (String) -> Unit,
     onRefresh: () -> Unit,
-    onOpenDownload: () -> Unit
+    onOpenDownload: () -> Unit,
+    onOpenDownloadMod: (String) -> Unit = { onOpenDownload() }
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -135,7 +144,8 @@ fun VersionsScreen(
             repository = repository,
             versionId = targetId,
             onBack = { managingModsVersionId = null },
-            onOpenDownloadMods = onOpenDownload
+            onOpenDownloadMods = onOpenDownload,
+            onOpenDownloadMod = onOpenDownloadMod
         )
         return
     }
@@ -439,45 +449,13 @@ private fun VersionSettingsView(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Dùng cài đặt toàn cục (Global)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Tắt để cấu hình riêng RAM, Java, Renderer cho bản này", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Tắt để cấu hình riêng RAM, Java, Renderer, Vulkan cho bản này", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = usesGlobal, onCheckedChange = {
                         usesGlobal = it
-                        update { isUsesGlobal = it }
+                        repository.setVersionUsesGlobal(versionId, it)
+                        snapshot = repository.readVersionSettings(versionId)
                     })
-                }
-                HorizontalDivider()
-                Text("Ghi đè Renderer nhanh (luôn ưu tiên)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = rendererOverride == null,
-                        onClick = {
-                            rendererOverride = null
-                            repository.setVersionRendererOverride(versionId, null)
-                        },
-                        label = { Text("Theo mặc định") }
-                    )
-                    renderers.forEach { r ->
-                        FilterChip(
-                            selected = rendererOverride == r.id,
-                            onClick = {
-                                rendererOverride = r.id
-                                repository.setVersionRendererOverride(versionId, r.id)
-                            },
-                            label = { Text(r.name) }
-                        )
-                    }
-                }
-                val ovCtx = LocalContext.current
-                renderers.firstOrNull { it.id == rendererOverride && repository.hasRendererConfig(it) }?.let { r ->
-                    FilledTonalButton(
-                        onClick = { repository.openRendererConfigDialog(ovCtx, r) },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Cài đặt ${r.name}")
-                    }
                 }
             }
         }
@@ -485,29 +463,57 @@ private fun VersionSettingsView(
         if (!usesGlobal) {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Renderer & Vulkan Driver", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Renderer đồ họa", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         renderers.forEach { r ->
-                            FilterChip(selected = snapshot.rendererId == r.id, onClick = { update { renderer = r.id } }, label = { Text(r.name) })
+                            val chipLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else r.name
+                            FilterChip(
+                                selected = snapshot.rendererId == r.id,
+                                onClick = { update { renderer = r.id } },
+                                label = { Text(chipLabel) }
+                            )
                         }
                     }
-                    val verCtx = androidx.compose.ui.platform.LocalContext.current
+                    val verCtx = LocalContext.current
                     renderers.firstOrNull { it.id == snapshot.rendererId && repository.hasRendererConfig(it) }?.let { r ->
+                        val selectedLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else "${r.name} (Tích hợp)"
                         FilledTonalButton(
                             onClick = { repository.openRendererConfigDialog(verCtx, r) },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Cài đặt ${r.name}")
+                            Text("Cài đặt $selectedLabel")
                         }
                     }
+                }
+            }
+
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Vulkan Driver", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         drivers.forEach { d ->
-                            FilterChip(selected = snapshot.driverName == d.driver, onClick = { update { driver = d.driver } }, label = { Text(d.driver) })
+                            FilterChip(
+                                selected = snapshot.driverName == d.driver,
+                                onClick = { update { driver = d.driver } },
+                                label = { Text("${d.driver} (${d.gpu})") }
+                            )
                         }
                     }
                     HorizontalDivider()
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dùng Vulkan Driver của hệ thống", style = MaterialTheme.typography.titleSmall)
+                            Text("Bật nếu GPU hỗ trợ driver gốc tốt hơn Turnip", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = snapshot.vkDriverSystem, onCheckedChange = { update { isVKDriverSystem = it } })
+                    }
+                }
+            }
+
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Java Runtime", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = snapshot.javaName == "Auto", onClick = { update { java = "Auto" } }, label = { Text("Auto") })
@@ -563,7 +569,8 @@ private fun LocalModsView(
     repository: FclBridgeRepository,
     versionId: String,
     onBack: () -> Unit,
-    onOpenDownloadMods: () -> Unit
+    onOpenDownloadMods: () -> Unit,
+    onOpenDownloadMod: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var mods by remember { mutableStateOf<List<LocalModSummary>>(emptyList()) }
@@ -614,20 +621,80 @@ private fun LocalModsView(
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(mods, key = { it.fileName }) { mod ->
+                    val iconBitmap = remember(mod.fileName, mod.iconBytes) {
+                        mod.iconBytes?.let { bytes ->
+                            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+                        }
+                    }
                     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(mod.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (iconBitmap != null) {
+                                    Image(
+                                        bitmap = iconBitmap,
+                                        contentDescription = mod.name,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Extension,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = mod.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (mod.loaderName.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = mod.loaderName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(
                                     "${mod.version.ifBlank { "?" }} • ${mod.fileName}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = { onOpenDownloadMod(mod.name) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInNew,
+                                    contentDescription = "Đi tới trang tải mod",
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                             Switch(

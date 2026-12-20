@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Inventory2
@@ -56,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -114,20 +116,30 @@ private enum class GameVerFilter(val label: String) {
 fun DownloadScreen(
     repository: FclBridgeRepository,
     selectedVersionName: String?,
-    installedVersions: List<VersionSummary> = emptyList()
+    installedVersions: List<VersionSummary> = emptyList(),
+    initialModQuery: String? = null,
+    onClearInitialModQuery: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val downloadSettings by repository.downloadSettings.collectAsStateWithLifecycle()
 
-    var category by remember { mutableStateOf(DownloadCategory.GAME) }
+    var category by remember {
+        mutableStateOf(if (!initialModQuery.isNullOrBlank()) DownloadCategory.MOD else DownloadCategory.GAME)
+    }
     var searchPlatform by remember {
         val defId = repository.getDefaultSearchPlatform()
         mutableStateOf(SearchPlatform.entries.firstOrNull { it.id == defId } ?: SearchPlatform.ALL)
     }
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialModQuery.orEmpty()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Advanced search filters
+    var showSearchFilters by remember { mutableStateOf(false) }
+    var filterMcVersion by remember { mutableStateOf<String?>(null) }
+    var filterLoader by remember { mutableStateOf<String?>(null) }
+    var filterSort by remember { mutableStateOf("downloads") }
 
     // Game versions state
     var remoteGameVersions by remember { mutableStateOf<List<RemoteGameVersionItem>>(emptyList()) }
@@ -144,10 +156,11 @@ fun DownloadScreen(
     var downloadingVersionId by remember { mutableStateOf<String?>(null) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
 
-    // Target installed game version for Mods / ResourcePacks / Shaders
+    // Target installed game version for Mods / ResourcePacks / Shaders (auto-selects active version)
     var targetInstalledVersion by remember(selectedVersionName, installedVersions) {
         mutableStateOf(selectedVersionName ?: installedVersions.firstOrNull()?.id)
     }
+    var pendingResourceDownload by remember { mutableStateOf<RemoteProjectVersion?>(null) }
 
     // Modpack & Source dialogs
     var modpackInstallVersion by remember { mutableStateOf<Pair<RemoteProjectHit, RemoteProjectVersion>?>(null) }
@@ -191,20 +204,63 @@ fun DownloadScreen(
 
             runCatching {
                 when (searchPlatform) {
-                    SearchPlatform.MODRINTH -> searchModrinthProjects(query, mrType, mrBase)
+                    SearchPlatform.MODRINTH -> searchModrinthProjects(
+                        query = query,
+                        projectType = mrType,
+                        baseUrl = mrBase,
+                        mcVersion = filterMcVersion,
+                        loaderOrCategory = filterLoader,
+                        sortIndex = filterSort
+                    )
                     SearchPlatform.CURSEFORGE -> {
                         if (cfClassId == null) emptyList()
-                        else searchCurseForgeProjects(query, cfClassId, cfKey)
+                        else searchCurseForgeProjects(
+                            query = query,
+                            classId = cfClassId,
+                            apiKey = cfKey,
+                            mcVersion = filterMcVersion,
+                            loaderOrCategory = filterLoader,
+                            sortIndex = filterSort
+                        )
                     }
                     SearchPlatform.ALL -> coroutineScope {
-                        val mrJob = async { runCatching { searchModrinthProjects(query, mrType, mrBase) }.getOrDefault(emptyList()) }
+                        val mrJob = async {
+                            runCatching {
+                                searchModrinthProjects(
+                                    query = query,
+                                    projectType = mrType,
+                                    baseUrl = mrBase,
+                                    mcVersion = filterMcVersion,
+                                    loaderOrCategory = filterLoader,
+                                    sortIndex = filterSort
+                                )
+                            }.getOrDefault(emptyList())
+                        }
                         val cfJob = async {
                             if (cfClassId != null && cfKey.isNotBlank()) {
-                                runCatching { searchCurseForgeProjects(query, cfClassId, cfKey) }.getOrDefault(emptyList())
+                                runCatching {
+                                    searchCurseForgeProjects(
+                                        query = query,
+                                        classId = cfClassId,
+                                        apiKey = cfKey,
+                                        mcVersion = filterMcVersion,
+                                        loaderOrCategory = filterLoader,
+                                        sortIndex = filterSort
+                                    )
+                                }.getOrDefault(emptyList())
                             } else emptyList()
                         }
                         val merged = (mrJob.await() + cfJob.await()).sortedByDescending { it.downloads }
-                        if (merged.isEmpty()) searchModrinthProjects(query, mrType, mrBase) else merged
+                        if (merged.isEmpty()) {
+                            searchModrinthProjects(
+                                query = query,
+                                projectType = mrType,
+                                baseUrl = mrBase,
+                                mcVersion = filterMcVersion,
+                                loaderOrCategory = filterLoader,
+                                sortIndex = filterSort
+                            )
+                        } else merged
                     }
                 }
             }.onSuccess { list ->
@@ -237,7 +293,18 @@ fun DownloadScreen(
         }
     }
 
-    LaunchedEffect(category, searchPlatform) {
+    LaunchedEffect(initialModQuery) {
+        if (!initialModQuery.isNullOrBlank()) {
+            category = DownloadCategory.MOD
+            query = initialModQuery
+            selectedProject = null
+            filterLoader = null
+            onClearInitialModQuery()
+            performSearch()
+        }
+    }
+
+    LaunchedEffect(category, searchPlatform, filterMcVersion, filterLoader, filterSort) {
         selectedProject = null
         if (category == DownloadCategory.GAME) {
             if (remoteGameVersions.isEmpty()) loadGameVersions()
@@ -294,26 +361,11 @@ fun DownloadScreen(
                     if (category == DownloadCategory.MODPACK) {
                         modpackNameDraft = activeProject.title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
                         modpackInstallVersion = activeProject to ver
+                    } else if (installedVersions.isEmpty()) {
+                        Toast.makeText(context, "Chưa có phiên bản Minecraft nào được cài. Hãy cài 1 phiên bản ở mục Phiên bản trước.", Toast.LENGTH_LONG).show()
                     } else {
-                        val verId = targetInstalledVersion
-                        val subFolder = category.targetSubFolder
-                        if (verId.isNullOrBlank() || subFolder == null) {
-                            Toast.makeText(context, "Hãy chọn một phiên bản game đã cài để lưu tệp!", Toast.LENGTH_SHORT).show()
-                        } else {
-                            scope.launch {
-                                downloadingVersionId = ver.id
-                                val destDir = File(repository.getRunDirForVersion(verId), subFolder)
-                                val res = runCatching {
-                                    downloadRemoteFileToDir(ver.downloadUrl, destDir, ver.fileName)
-                                }
-                                downloadingVersionId = null
-                                res.onSuccess { name ->
-                                    Toast.makeText(context, "Đã tải $name vào $verId/$subFolder", Toast.LENGTH_LONG).show()
-                                }.onFailure { err ->
-                                    Toast.makeText(context, "Lỗi tải: ${err.message}", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
+                        targetInstalledVersion = selectedVersionName ?: installedVersions.firstOrNull()?.id
+                        pendingResourceDownload = ver
                     }
                 }
             )
@@ -384,6 +436,18 @@ fun DownloadScreen(
                                 label = { Text(platform.label) }
                             )
                         }
+                        val hasActiveFilter = filterMcVersion != null || filterLoader != null || filterSort != "downloads"
+                        FilterChip(
+                            selected = showSearchFilters || hasActiveFilter,
+                            onClick = { showSearchFilters = !showSearchFilters },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = {
+                                val badge = listOfNotNull(filterMcVersion, filterLoader).joinToString(" · ")
+                                Text(if (badge.isNotBlank()) "Bộ lọc: $badge" else "Bộ lọc")
+                            }
+                        )
                         if (category == DownloadCategory.MODPACK) {
                             val act = context as? FCLActivity
                             FilledTonalButton(
@@ -410,6 +474,103 @@ fun DownloadScreen(
                             ) {
                                 Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Text(" Từ URL")
+                            }
+                        }
+                    }
+
+                    if (showSearchFilters) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                // Sort row
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Sắp xếp:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    listOf("downloads" to "Phổ biến", "updated" to "Mới cập nhật", "relevance" to "Liên quan").forEach { (key, label) ->
+                                        FilterChip(
+                                            selected = filterSort == key,
+                                            onClick = { filterSort = key },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+
+                                // MC version filter row
+                                val activeGameVer = installedVersions.firstOrNull { it.id == selectedVersionName }?.gameVersion
+                                val mcPresets = buildList {
+                                    if (!activeGameVer.isNullOrBlank()) add(activeGameVer)
+                                    addAll(listOf("1.21.4", "1.21.1", "1.20.4", "1.20.1", "1.19.2", "1.18.2", "1.16.5", "1.12.2"))
+                                }.distinct()
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Phiên bản:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    FilterChip(
+                                        selected = filterMcVersion == null,
+                                        onClick = { filterMcVersion = null },
+                                        label = { Text("Tất cả") }
+                                    )
+                                    mcPresets.forEach { ver ->
+                                        FilterChip(
+                                            selected = filterMcVersion == ver,
+                                            onClick = { filterMcVersion = if (filterMcVersion == ver) null else ver },
+                                            label = { Text(if (ver == activeGameVer) "$ver (Đang chọn)" else ver) }
+                                        )
+                                    }
+                                }
+
+                                // Loader / Shader compatibility filter row
+                                val loaderOptions = when (category) {
+                                    DownloadCategory.MOD, DownloadCategory.MODPACK -> listOf(
+                                        "fabric" to "Fabric",
+                                        "forge" to "Forge",
+                                        "neoforge" to "NeoForge",
+                                        "quilt" to "Quilt"
+                                    )
+                                    DownloadCategory.SHADERS -> listOf(
+                                        "iris" to "Iris",
+                                        "optifine" to "OptiFine",
+                                        "canvas" to "Canvas"
+                                    )
+                                    else -> emptyList()
+                                }
+                                if (loaderOptions.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            if (category == DownloadCategory.SHADERS) "Hỗ trợ Shader:" else "Mod Loader:",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        FilterChip(
+                                            selected = filterLoader == null,
+                                            onClick = { filterLoader = null },
+                                            label = { Text("Tất cả") }
+                                        )
+                                        loaderOptions.forEach { (key, label) ->
+                                            FilterChip(
+                                                selected = filterLoader == key,
+                                                onClick = { filterLoader = if (filterLoader == key) null else key },
+                                                label = { Text(label) }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -637,6 +798,81 @@ fun DownloadScreen(
             },
             dismissButton = {
                 TextButton(onClick = { installTarget = null }) { Text("Hủy") }
+            }
+        )
+    }
+
+    // Target Game Version Picker Dialog for Mods / ResourcePacks / Shaders
+    pendingResourceDownload?.let { ver ->
+        val chosenVersion = targetInstalledVersion ?: installedVersions.firstOrNull()?.id
+        AlertDialog(
+            onDismissRequest = { pendingResourceDownload = null },
+            title = { Text("Chọn phiên bản để cài") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "${ver.fileName} (${ver.versionNumber})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider()
+                    installedVersions.forEach { inst ->
+                        val isSelected = chosenVersion == inst.id
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { targetInstalledVersion = inst.id },
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = { targetInstalledVersion = inst.id }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(inst.id, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    val sub = if (inst.id == selectedVersionName) "MC ${inst.gameVersion} • Đang sử dụng" else "MC ${inst.gameVersion}"
+                                    Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !chosenVersion.isNullOrBlank() && category.targetSubFolder != null,
+                    onClick = {
+                        val verId = chosenVersion ?: return@Button
+                        val subFolder = category.targetSubFolder ?: return@Button
+                        pendingResourceDownload = null
+                        scope.launch {
+                            downloadingVersionId = ver.id
+                            val destDir = File(repository.getRunDirForVersion(verId), subFolder)
+                            val res = runCatching {
+                                downloadRemoteFileToDir(ver.downloadUrl, destDir, ver.fileName)
+                            }
+                            downloadingVersionId = null
+                            res.onSuccess { name ->
+                                Toast.makeText(context, "Đã tải $name vào $verId/$subFolder", Toast.LENGTH_LONG).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Lỗi tải: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                ) { Text("Cài đặt") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingResourceDownload = null }) { Text("Hủy") }
             }
         )
     }
@@ -962,33 +1198,6 @@ private fun ProjectDetailView(
                                 .clickable { onPreviewImage(imgUrl) },
                             placeholder = { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) }
                         )
-                    }
-                }
-            }
-        }
-
-        // Target Installed Game Version Selector (for Mods, Resource Packs, Shaders)
-        if (category.targetSubFolder != null) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Tải cho phiên bản game đã cài:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        if (installedVersions.isEmpty()) {
-                            Text("Chưa có phiên bản Minecraft nào được cài. Hãy cài 1 phiên bản ở mục Phiên bản trước.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        } else {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                installedVersions.forEach { ver ->
-                                    FilterChip(
-                                        selected = targetVersionId == ver.id,
-                                        onClick = { onSelectTargetVersion(ver.id) },
-                                        label = { Text("${ver.id} (${ver.gameVersion})") }
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }

@@ -112,12 +112,19 @@ fun RemoteImage(
 suspend fun searchModrinthProjects(
     query: String,
     projectType: String,
-    baseUrl: String
+    baseUrl: String,
+    mcVersion: String? = null,
+    loaderOrCategory: String? = null,
+    sortIndex: String = "downloads"
 ): List<RemoteProjectHit> = withContext(Dispatchers.IO) {
-    val facets = URLEncoder.encode("[[\"project_type:$projectType\"]]", "UTF-8")
+    val facetGroups = mutableListOf("[\"project_type:$projectType\"]")
+    if (!mcVersion.isNullOrBlank()) facetGroups += "[\"versions:$mcVersion\"]"
+    if (!loaderOrCategory.isNullOrBlank()) facetGroups += "[\"categories:$loaderOrCategory\"]"
+    val facets = URLEncoder.encode("[${facetGroups.joinToString(",")}]", "UTF-8")
     val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
     val cleanBase = baseUrl.trim().trimEnd('/').ifBlank { "https://api.modrinth.com/v2" }
-    val urlStr = "$cleanBase/search?limit=25&index=downloads&query=$encodedQuery&facets=$facets"
+    val validSort = sortIndex.takeIf { it in listOf("downloads", "updated", "relevance", "newest") } ?: "downloads"
+    val urlStr = "$cleanBase/search?limit=25&index=$validSort&query=$encodedQuery&facets=$facets"
     val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 8000
@@ -175,10 +182,26 @@ suspend fun searchModrinthProjects(
 suspend fun searchCurseForgeProjects(
     query: String,
     classId: Int,
-    apiKey: String
+    apiKey: String,
+    mcVersion: String? = null,
+    loaderOrCategory: String? = null,
+    sortIndex: String = "downloads"
 ): List<RemoteProjectHit> = withContext(Dispatchers.IO) {
     val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
-    val urlStr = "https://api.curseforge.com/v1/mods/search?gameId=432&classId=$classId&pageSize=25&sortField=2&sortOrder=desc&searchFilter=$encodedQuery"
+    val sortField = when (sortIndex) {
+        "updated" -> 3
+        "relevance" -> 1
+        else -> 2
+    }
+    val modLoaderParam = when (loaderOrCategory?.lowercase()) {
+        "forge" -> "&modLoaderType=1"
+        "fabric" -> "&modLoaderType=4"
+        "quilt" -> "&modLoaderType=5"
+        "neoforge" -> "&modLoaderType=6"
+        else -> ""
+    }
+    val verParam = if (!mcVersion.isNullOrBlank()) "&gameVersion=${URLEncoder.encode(mcVersion, "UTF-8")}" else ""
+    val urlStr = "https://api.curseforge.com/v1/mods/search?gameId=432&classId=$classId&pageSize=25&sortField=$sortField&sortOrder=desc&searchFilter=$encodedQuery$verParam$modLoaderParam"
     val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 8000

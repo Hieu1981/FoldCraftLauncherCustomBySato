@@ -101,6 +101,7 @@ fun ZalithMainScreen(
     val currentRoute = backStack.lastOrNull() ?: ZalithRoute.HOME
     var isTaskDrawerOpen by remember { mutableStateOf(false) }
     var pendingVersionSettingsId by remember { mutableStateOf<String?>(null) }
+    var pendingDownloadModQuery by remember { mutableStateOf<String?>(null) }
 
     fun navigateTo(route: ZalithRoute) {
         if (route == ZalithRoute.HOME) {
@@ -340,13 +341,19 @@ fun ZalithMainScreen(
                                 repository.launchSelectedGame(context)
                             },
                             onRefresh = { repository.refreshVersionsAsync() },
-                            onOpenDownload = { navigateTo(ZalithRoute.DOWNLOAD) }
+                            onOpenDownload = { navigateTo(ZalithRoute.DOWNLOAD) },
+                            onOpenDownloadMod = { modName ->
+                                pendingDownloadModQuery = modName
+                                navigateTo(ZalithRoute.DOWNLOAD)
+                            }
                         )
 
                         ZalithRoute.DOWNLOAD -> DownloadScreen(
                             repository = repository,
                             selectedVersionName = selectedVersion,
-                            installedVersions = versions
+                            installedVersions = versions,
+                            initialModQuery = pendingDownloadModQuery,
+                            onClearInitialModQuery = { pendingDownloadModQuery = null }
                         )
 
                         ZalithRoute.ACCOUNTS -> AccountsScreen(
