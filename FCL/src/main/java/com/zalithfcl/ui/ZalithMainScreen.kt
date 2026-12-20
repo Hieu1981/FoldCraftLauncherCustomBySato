@@ -345,7 +345,8 @@ fun ZalithMainScreen(
 
                         ZalithRoute.DOWNLOAD -> DownloadScreen(
                             repository = repository,
-                            selectedVersionName = selectedVersion
+                            selectedVersionName = selectedVersion,
+                            installedVersions = versions
                         )
 
                         ZalithRoute.ACCOUNTS -> AccountsScreen(

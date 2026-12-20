@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -51,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,27 +70,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tungsten.fcl.setting.DownloadSource
 import com.tungsten.fclcore.download.ComponentRemoteVersion
 import com.tungsten.fcllibrary.component.FCLActivity
 import com.zalithfcl.bridge.FclBridgeRepository
 import com.zalithfcl.bridge.RemoteGameVersionItem
-import kotlinx.coroutines.Dispatchers
+import com.zalithfcl.bridge.VersionSummary
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 
 private enum class DownloadCategory(
     val title: String,
@@ -103,49 +103,18 @@ private enum class DownloadCategory(
     SHADERS("Shaders", Icons.Rounded.AutoAwesome, "shader", 6552, "shaderpacks", "Tìm Shader...")
 }
 
-private enum class SearchPlatform(val id: String, val label: String) {
-    ALL("all", "Tất cả nguồn"),
-    MODRINTH("modrinth", "Modrinth"),
-    CURSEFORGE("curseforge", "CurseForge")
-}
-
 private enum class GameVerFilter(val label: String) {
     RELEASE("Chính thức"),
     SNAPSHOT("Snapshot"),
     OLD("Bản cũ")
 }
 
-private data class RemoteProjectHit(
-    val projectId: String,
-    val slug: String,
-    val title: String,
-    val author: String,
-    val description: String,
-    val downloads: Long,
-    val projectType: String,
-    val platform: SearchPlatform,
-    val webUrl: String,
-    val directDownloadUrl: String? = null,
-    val directFileName: String? = null,
-    val directVersion: String? = null
-)
-
-private data class ModrinthFileInfo(
-    val url: String,
-    val fileName: String,
-    val versionNumber: String
-)
-
-/**
- * Full Zalith Launcher 2 DownloadScreen completely replacing FCL's old DownloadUI:
- * - Game category fetches REAL Minecraft versions via FCL's GameVersionList and installs via GameBuilder + TaskDialog.
- * - Mods / ResourcePacks / Shaders search Modrinth API v2 and download directly into the selected version folder!
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DownloadScreen(
     repository: FclBridgeRepository,
-    selectedVersionName: String?
+    selectedVersionName: String?,
+    installedVersions: List<VersionSummary> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -160,16 +129,28 @@ fun DownloadScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Game versions state (from FCL's real GameVersionList)
+    // Game versions state
     var remoteGameVersions by remember { mutableStateOf<List<RemoteGameVersionItem>>(emptyList()) }
     var verFilter by remember { mutableStateOf(GameVerFilter.RELEASE) }
     var installTarget by remember { mutableStateOf<RemoteGameVersionItem?>(null) }
     var customInstanceName by remember { mutableStateOf("") }
 
-    // Multi-source search state
+    // Multi-source search & detail state
     var results by remember { mutableStateOf<List<RemoteProjectHit>>(emptyList()) }
-    var downloadingId by remember { mutableStateOf<String?>(null) }
-    var modpackInstallTarget by remember { mutableStateOf<Pair<RemoteProjectHit, ModrinthFileInfo>?>(null) }
+    var selectedProject by remember { mutableStateOf<RemoteProjectHit?>(null) }
+    var projectDetail by remember { mutableStateOf<RemoteProjectDetail?>(null) }
+    var detailLoading by remember { mutableStateOf(false) }
+    var detailError by remember { mutableStateOf<String?>(null) }
+    var downloadingVersionId by remember { mutableStateOf<String?>(null) }
+    var previewImageUrl by remember { mutableStateOf<String?>(null) }
+
+    // Target installed game version for Mods / ResourcePacks / Shaders
+    var targetInstalledVersion by remember(selectedVersionName, installedVersions) {
+        mutableStateOf(selectedVersionName ?: installedVersions.firstOrNull()?.id)
+    }
+
+    // Modpack & Source dialogs
+    var modpackInstallVersion by remember { mutableStateOf<Pair<RemoteProjectHit, RemoteProjectVersion>?>(null) }
     var modpackNameDraft by remember { mutableStateOf("") }
     var localModpackTarget by remember { mutableStateOf<Pair<File, String>?>(null) }
     var showUrlModpackDialog by remember { mutableStateOf(false) }
@@ -210,23 +191,20 @@ fun DownloadScreen(
 
             runCatching {
                 when (searchPlatform) {
-                    SearchPlatform.MODRINTH -> searchModrinth(query, mrType, mrBase)
+                    SearchPlatform.MODRINTH -> searchModrinthProjects(query, mrType, mrBase)
                     SearchPlatform.CURSEFORGE -> {
                         if (cfClassId == null) emptyList()
-                        else searchCurseForge(query, cfClassId, cfKey)
+                        else searchCurseForgeProjects(query, cfClassId, cfKey)
                     }
                     SearchPlatform.ALL -> coroutineScope {
-                        val mrJob = async { runCatching { searchModrinth(query, mrType, mrBase) }.getOrDefault(emptyList()) }
+                        val mrJob = async { runCatching { searchModrinthProjects(query, mrType, mrBase) }.getOrDefault(emptyList()) }
                         val cfJob = async {
                             if (cfClassId != null && cfKey.isNotBlank()) {
-                                runCatching { searchCurseForge(query, cfClassId, cfKey) }.getOrDefault(emptyList())
+                                runCatching { searchCurseForgeProjects(query, cfClassId, cfKey) }.getOrDefault(emptyList())
                             } else emptyList()
                         }
                         val merged = (mrJob.await() + cfJob.await()).sortedByDescending { it.downloads }
-                        if (merged.isEmpty()) {
-                            // Try direct Modrinth once to surface real network error if any
-                            searchModrinth(query, mrType, mrBase)
-                        } else merged
+                        if (merged.isEmpty()) searchModrinthProjects(query, mrType, mrBase) else merged
                     }
                 }
             }.onSuccess { list ->
@@ -239,7 +217,28 @@ fun DownloadScreen(
         }
     }
 
+    fun openProjectDetail(hit: RemoteProjectHit) {
+        selectedProject = hit
+        projectDetail = null
+        detailError = null
+        detailLoading = true
+        scope.launch {
+            val res = fetchRemoteProjectDetail(
+                hit = hit,
+                modrinthBaseUrl = repository.getModrinthApiBaseUrl(),
+                curseApiKey = repository.getEffectiveCurseApiKey()
+            )
+            detailLoading = false
+            res.onSuccess { detail ->
+                projectDetail = detail
+            }.onFailure { err ->
+                detailError = "Không tải được chi tiết: ${err.message}"
+            }
+        }
+    }
+
     LaunchedEffect(category, searchPlatform) {
+        selectedProject = null
         if (category == DownloadCategory.GAME) {
             if (remoteGameVersions.isEmpty()) loadGameVersions()
         } else {
@@ -248,7 +247,7 @@ fun DownloadScreen(
     }
 
     Row(modifier = Modifier.fillMaxSize()) {
-        // Zalith2 signature Left NavigationRail (fixed width avoids Compose stretch)
+        // Left NavigationRail
         Column(
             modifier = Modifier
                 .width(100.dp)
@@ -261,7 +260,10 @@ fun DownloadScreen(
             DownloadCategory.entries.forEach { item ->
                 NavigationRailItem(
                     selected = category == item,
-                    onClick = { category = item },
+                    onClick = {
+                        selectedProject = null
+                        category = item
+                    },
                     icon = { Icon(item.icon, contentDescription = item.title) },
                     label = { Text(item.title, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
                 )
@@ -269,301 +271,335 @@ fun DownloadScreen(
         }
 
         // Right Content Panel
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val activeProject = selectedProject
+        if (activeProject != null && category != DownloadCategory.GAME) {
+            ProjectDetailView(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(14.dp),
+                hit = activeProject,
+                category = category,
+                detail = projectDetail,
+                isLoading = detailLoading,
+                error = detailError,
+                installedVersions = installedVersions,
+                targetVersionId = targetInstalledVersion,
+                onSelectTargetVersion = { targetInstalledVersion = it },
+                downloadingVersionId = downloadingVersionId,
+                onBack = { selectedProject = null },
+                onRetry = { openProjectDetail(activeProject) },
+                onPreviewImage = { previewImageUrl = it },
+                onDownloadVersion = { ver ->
+                    if (category == DownloadCategory.MODPACK) {
+                        modpackNameDraft = activeProject.title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                        modpackInstallVersion = activeProject to ver
+                    } else {
+                        val verId = targetInstalledVersion
+                        val subFolder = category.targetSubFolder
+                        if (verId.isNullOrBlank() || subFolder == null) {
+                            Toast.makeText(context, "Hãy chọn một phiên bản game đã cài để lưu tệp!", Toast.LENGTH_SHORT).show()
+                        } else {
+                            scope.launch {
+                                downloadingVersionId = ver.id
+                                val destDir = File(repository.getRunDirForVersion(verId), subFolder)
+                                val res = runCatching {
+                                    downloadRemoteFileToDir(ver.downloadUrl, destDir, ver.fileName)
+                                }
+                                downloadingVersionId = null
+                                res.onSuccess { name ->
+                                    Toast.makeText(context, "Đã tải $name vào $verId/$subFolder", Toast.LENGTH_LONG).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, "Lỗi tải: ${err.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text(category.placeholder) },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(category.placeholder) },
+                        singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (category == DownloadCategory.GAME) {
+                        IconButton(onClick = { loadGameVersions() }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
+                        }
+                    } else {
+                        Button(
+                            onClick = { performSearch() },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.height(54.dp)
+                        ) { Text("Tìm") }
+                    }
+                    IconButton(onClick = {
+                        modrinthBaseDraft = repository.getModrinthApiBaseUrl()
+                        curseKeyDraft = repository.getEffectiveCurseApiKey()
+                        showSourceConfigDialog = true
+                    }) {
+                        Icon(Icons.Rounded.Tune, contentDescription = "Tùy chỉnh nguồn tìm & tải")
+                    }
+                }
+
                 if (category == DownloadCategory.GAME) {
-                    IconButton(onClick = { loadGameVersions() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GameVerFilter.entries.forEach { f ->
+                            FilterChip(
+                                selected = verFilter == f,
+                                onClick = { verFilter = f },
+                                label = { Text(f.label) }
+                            )
+                        }
                     }
                 } else {
-                    Button(
-                        onClick = { performSearch() },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.height(54.dp)
-                    ) { Text("Tìm") }
-                }
-                IconButton(onClick = {
-                    modrinthBaseDraft = repository.getModrinthApiBaseUrl()
-                    curseKeyDraft = repository.getEffectiveCurseApiKey()
-                    showSourceConfigDialog = true
-                }) {
-                    Icon(Icons.Rounded.Tune, contentDescription = "Tùy chỉnh nguồn tìm & tải")
-                }
-            }
-
-            if (category == DownloadCategory.GAME) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GameVerFilter.entries.forEach { f ->
-                        FilterChip(
-                            selected = verFilter == f,
-                            onClick = { verFilter = f },
-                            label = { Text(f.label) }
-                        )
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SearchPlatform.entries.forEach { platform ->
-                        FilterChip(
-                            selected = searchPlatform == platform,
-                            onClick = { searchPlatform = platform },
-                            label = { Text(platform.label) }
-                        )
-                    }
-                    if (category == DownloadCategory.MODPACK) {
-                        val act = context as? FCLActivity
-                        FilledTonalButton(
-                            onClick = {
-                                if (act != null) {
-                                    repository.pickAndInstallLocalModpack(act) { file, defaultName ->
-                                        modpackNameDraft = defaultName
-                                        localModpackTarget = file to defaultName
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SearchPlatform.entries.forEach { platform ->
+                            FilterChip(
+                                selected = searchPlatform == platform,
+                                onClick = { searchPlatform = platform },
+                                label = { Text(platform.label) }
+                            )
+                        }
+                        if (category == DownloadCategory.MODPACK) {
+                            val act = context as? FCLActivity
+                            FilledTonalButton(
+                                onClick = {
+                                    if (act != null) {
+                                        repository.pickAndInstallLocalModpack(act) { file, defaultName ->
+                                            modpackNameDraft = defaultName
+                                            localModpackTarget = file to defaultName
+                                        }
                                     }
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(" Từ file")
-                        }
-                        FilledTonalButton(
-                            onClick = {
-                                urlModpackDraft = ""
-                                urlModpackNameDraft = ""
-                                showUrlModpackDialog = true
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(" Từ URL")
-                        }
-                    }
-                }
-            }
-
-            when {
-                isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                errorMessage != null -> Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        FilledTonalButton(onClick = {
-                            if (category == DownloadCategory.GAME) loadGameVersions() else performSearch()
-                        }) { Text("Thử lại") }
-                    }
-                }
-                category == DownloadCategory.GAME -> {
-                    val filtered = remember(remoteGameVersions, verFilter, query) {
-                        remoteGameVersions.filter { item ->
-                            val typeMatch = when (verFilter) {
-                                GameVerFilter.RELEASE -> item.type == ComponentRemoteVersion.Type.RELEASE
-                                GameVerFilter.SNAPSHOT -> item.type == ComponentRemoteVersion.Type.SNAPSHOT || item.type == ComponentRemoteVersion.Type.PENDING
-                                GameVerFilter.OLD -> item.type == ComponentRemoteVersion.Type.OLD
-                            }
-                            typeMatch && (query.isBlank() || item.id.contains(query, ignoreCase = true))
-                        }
-                    }
-
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 12.dp)
-                    ) {
-                        items(filtered, key = { it.id }) { item ->
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        installTarget = item
-                                        customInstanceName = item.id
-                                    },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                                },
+                                shape = RoundedCornerShape(12.dp)
                             ) {
-                                Row(
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text(" Từ file")
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    urlModpackDraft = ""
+                                    urlModpackNameDraft = ""
+                                    showUrlModpackDialog = true
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text(" Từ URL")
+                            }
+                        }
+                    }
+                }
+
+                when {
+                    isLoading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    errorMessage != null -> Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FilledTonalButton(onClick = {
+                                if (category == DownloadCategory.GAME) loadGameVersions() else performSearch()
+                            }) { Text("Thử lại") }
+                        }
+                    }
+                    category == DownloadCategory.GAME -> {
+                        val filtered = remember(remoteGameVersions, verFilter, query) {
+                            remoteGameVersions.filter { item ->
+                                val typeMatch = when (verFilter) {
+                                    GameVerFilter.RELEASE -> item.type == ComponentRemoteVersion.Type.RELEASE
+                                    GameVerFilter.SNAPSHOT -> item.type == ComponentRemoteVersion.Type.SNAPSHOT || item.type == ComponentRemoteVersion.Type.PENDING
+                                    GameVerFilter.OLD -> item.type == ComponentRemoteVersion.Type.OLD
+                                }
+                                typeMatch && (query.isBlank() || item.id.contains(query, ignoreCase = true))
+                            }
+                        }
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
+                            items(filtered, key = { it.id }) { item ->
+                                Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(item.id, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            text = when (item.type) {
-                                                ComponentRemoteVersion.Type.RELEASE -> "Bản phát hành chính thức"
-                                                ComponentRemoteVersion.Type.SNAPSHOT -> "Bản thử nghiệm (Snapshot)"
-                                                ComponentRemoteVersion.Type.OLD -> "Bản cổ điển"
-                                                else -> item.type.name
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    FilledTonalButton(
-                                        onClick = {
+                                        .clickable {
                                             installTarget = item
                                             customInstanceName = item.id
                                         },
-                                        shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Text(" Cài đặt")
+                                        Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(item.id, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = when (item.type) {
+                                                    ComponentRemoteVersion.Type.RELEASE -> "Bản phát hành chính thức"
+                                                    ComponentRemoteVersion.Type.SNAPSHOT -> "Bản thử nghiệm (Snapshot)"
+                                                    ComponentRemoteVersion.Type.OLD -> "Bản cổ điển"
+                                                    else -> item.type.name
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        FilledTonalButton(
+                                            onClick = {
+                                                installTarget = item
+                                                customInstanceName = item.id
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Text(" Cài đặt")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
+                            items(results, key = { "${it.platform.id}_${it.projectId}" }) { hit ->
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { openProjectDetail(hit) },
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        RemoteImage(
+                                            url = hit.iconUrl,
+                                            contentDescription = hit.title,
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                                            placeholder = {
+                                                Icon(category.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                            }
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(hit.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(hit.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Row(
+                                                modifier = Modifier.padding(top = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                ) {
+                                                    Text(
+                                                        hit.platform.label,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                                Text(
+                                                    "bởi ${hit.author} • ${formatDownloadsCount(hit.downloads)} lượt tải",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        FilledTonalButton(
+                                            onClick = { openProjectDetail(hit) },
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text("Chi tiết")
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 12.dp)
+            }
+        }
+    }
+
+    // Full-screen Gallery Image Preview Dialog
+    previewImageUrl?.let { imgUrl ->
+        Dialog(onDismissRequest = { previewImageUrl = null }) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+                    RemoteImage(
+                        url = imgUrl,
+                        contentDescription = "Preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(280.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                        placeholder = { CircularProgressIndicator() }
+                    )
+                    IconButton(
+                        onClick = { previewImageUrl = null },
+                        modifier = Modifier.align(Alignment.TopEnd)
                     ) {
-                        items(results, key = { "${it.platform.id}_${it.projectId}" }) { hit ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(category.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(hit.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(hit.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            "${hit.platform.label} • bởi ${hit.author} • ${formatDownloads(hit.downloads)} lượt tải",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(top = 3.dp)
-                                        )
-                                    }
-                                    val subFolder = category.targetSubFolder
-                                    if (category == DownloadCategory.MODPACK) {
-                                        FilledTonalButton(
-                                            enabled = downloadingId == null,
-                                            onClick = {
-                                                scope.launch {
-                                                    downloadingId = hit.projectId
-                                                    val res = resolveProjectFileInfo(
-                                                        hit = hit,
-                                                        modrinthBaseUrl = repository.getModrinthApiBaseUrl(),
-                                                        curseApiKey = repository.getEffectiveCurseApiKey()
-                                                    )
-                                                    downloadingId = null
-                                                    res.onSuccess { info ->
-                                                        modpackNameDraft = hit.title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                                                        modpackInstallTarget = hit to info
-                                                    }.onFailure { err ->
-                                                        Toast.makeText(context, "Lỗi lấy thông tin modpack: ${err.message}", Toast.LENGTH_LONG).show()
-                                                    }
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            if (downloadingId == hit.projectId) {
-                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                            } else {
-                                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Text(" Cài")
-                                            }
-                                        }
-                                    } else if (subFolder != null && !selectedVersionName.isNullOrBlank()) {
-                                        FilledTonalButton(
-                                            enabled = downloadingId == null,
-                                            onClick = {
-                                                scope.launch {
-                                                    downloadingId = hit.projectId
-                                                    val destDir = File(repository.getRunDirForVersion(selectedVersionName), subFolder)
-                                                    val res = runCatching {
-                                                        val info = resolveProjectFileInfo(
-                                                            hit = hit,
-                                                            modrinthBaseUrl = repository.getModrinthApiBaseUrl(),
-                                                            curseApiKey = repository.getEffectiveCurseApiKey()
-                                                        ).getOrThrow()
-                                                        downloadFileToDir(info.url, destDir, info.fileName)
-                                                    }
-                                                    downloadingId = null
-                                                    res.onSuccess { fileName ->
-                                                        Toast.makeText(context, "Đã tải $fileName vào $selectedVersionName/$subFolder", Toast.LENGTH_LONG).show()
-                                                    }.onFailure { err ->
-                                                        Toast.makeText(context, "Lỗi tải: ${err.message}", Toast.LENGTH_LONG).show()
-                                                    }
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            if (downloadingId == hit.projectId) {
-                                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                            } else {
-                                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Text(" Tải")
-                                            }
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(hit.webUrl)))
-                                            }
-                                        }
-                                    ) {
-                                        Icon(Icons.Rounded.OpenInNew, contentDescription = "Mở trên web")
-                                    }
-                                }
-                            }
-                        }
+                        Icon(Icons.Rounded.Close, contentDescription = "Đóng")
                     }
                 }
             }
@@ -578,7 +614,7 @@ fun DownloadScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Tải và cài trực tiếp qua nhân FCL (nguồn tải được cấu hình trong FCL: Tải về).",
+                        "Tải và cài trực tiếp qua nhân FCL (nguồn tải được cấu hình trong phần Nguồn tải).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -605,15 +641,15 @@ fun DownloadScreen(
         )
     }
 
-    // Install Modpack Dialog
-    modpackInstallTarget?.let { (hit, fileInfo) ->
+    // Install Selected Modpack Version Dialog
+    modpackInstallVersion?.let { (hit, ver) ->
         AlertDialog(
-            onDismissRequest = { modpackInstallTarget = null },
+            onDismissRequest = { modpackInstallVersion = null },
             title = { Text("Cài đặt Modpack") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "${hit.title} (${fileInfo.versionNumber}) • Tải và cài đặt trực tiếp bằng nhân FCL.",
+                        "${hit.title} (${ver.versionNumber} • ${ver.releaseChannel.label})",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -630,12 +666,12 @@ fun DownloadScreen(
             confirmButton = {
                 Button(onClick = {
                     val name = modpackNameDraft
-                    modpackInstallTarget = null
-                    repository.installModpackFromUrl(context, name, fileInfo.url, fileInfo.fileName)
+                    modpackInstallVersion = null
+                    repository.installModpackFromUrl(context, name, ver.downloadUrl, ver.fileName)
                 }) { Text("Tải & Cài đặt") }
             },
             dismissButton = {
-                TextButton(onClick = { modpackInstallTarget = null }) { Text("Hủy") }
+                TextButton(onClick = { modpackInstallVersion = null }) { Text("Hủy") }
             }
         )
     }
@@ -795,177 +831,275 @@ fun DownloadScreen(
     }
 }
 
-private suspend fun searchModrinth(query: String, projectType: String, baseUrl: String): List<RemoteProjectHit> =
-    withContext(Dispatchers.IO) {
-        val facets = URLEncoder.encode("[[\"project_type:$projectType\"]]", "UTF-8")
-        val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
-        val cleanBase = baseUrl.trim().trimEnd('/').ifBlank { "https://api.modrinth.com/v2" }
-        val urlStr = "$cleanBase/search?limit=25&index=downloads&query=$encodedQuery&facets=$facets"
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8000
-            readTimeout = 8000
-            setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
-        }
-        try {
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val hits = JSONObject(body).optJSONArray("hits") ?: return@withContext emptyList()
-            buildList {
-                for (i in 0 until hits.length()) {
-                    val obj = hits.getJSONObject(i)
-                    val slug = obj.optString("slug")
-                    val pType = obj.optString("project_type", projectType)
-                    add(
-                        RemoteProjectHit(
-                            projectId = obj.optString("project_id"),
-                            slug = slug,
-                            title = obj.optString("title"),
-                            author = obj.optString("author"),
-                            description = obj.optString("description"),
-                            downloads = obj.optLong("downloads", 0L),
-                            projectType = pType,
-                            platform = SearchPlatform.MODRINTH,
-                            webUrl = "https://modrinth.com/$pType/$slug"
-                        )
-                    )
-                }
-            }
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-private suspend fun searchCurseForge(query: String, classId: Int, apiKey: String): List<RemoteProjectHit> =
-    withContext(Dispatchers.IO) {
-        val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
-        val urlStr = "https://api.curseforge.com/v1/mods/search?gameId=432&classId=$classId&pageSize=25&sortField=2&sortOrder=desc&searchFilter=$encodedQuery"
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8000
-            readTimeout = 10000
-            setRequestProperty("x-api-key", apiKey)
-            setRequestProperty("Accept", "application/json")
-        }
-        try {
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val data = JSONObject(body).optJSONArray("data") ?: return@withContext emptyList()
-            buildList {
-                for (i in 0 until data.length()) {
-                    val obj = data.getJSONObject(i)
-                    val authors = obj.optJSONArray("authors")
-                    val authorName = if (authors != null && authors.length() > 0) {
-                        authors.getJSONObject(0).optString("name", "CurseForge")
-                    } else "CurseForge"
-                    val links = obj.optJSONObject("links")
-                    val webUrl = links?.optString("websiteUrl").orEmpty()
-                        .ifBlank { "https://www.curseforge.com/minecraft/search?search=${obj.optString("slug")}" }
-                    val latestFiles = obj.optJSONArray("latestFiles")
-                    val latestObj = if (latestFiles != null && latestFiles.length() > 0) latestFiles.getJSONObject(0) else null
-                    add(
-                        RemoteProjectHit(
-                            projectId = obj.optLong("id").toString(),
-                            slug = obj.optString("slug"),
-                            title = obj.optString("name"),
-                            author = authorName,
-                            description = obj.optString("summary"),
-                            downloads = obj.optLong("downloadCount", 0L),
-                            projectType = "curseforge",
-                            platform = SearchPlatform.CURSEFORGE,
-                            webUrl = webUrl,
-                            directDownloadUrl = latestObj?.optString("downloadUrl")?.takeIf { it.isNotBlank() && it != "null" },
-                            directFileName = latestObj?.optString("fileName")?.takeIf { it.isNotBlank() },
-                            directVersion = latestObj?.optString("displayName")?.takeIf { it.isNotBlank() }
-                        )
-                    )
-                }
-            }
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-private suspend fun resolveProjectFileInfo(
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProjectDetailView(
+    modifier: Modifier = Modifier,
     hit: RemoteProjectHit,
-    modrinthBaseUrl: String,
-    curseApiKey: String
-): Result<ModrinthFileInfo> = withContext(Dispatchers.IO) {
-    if (hit.platform == SearchPlatform.CURSEFORGE) {
-        return@withContext runCatching {
-            val directUrl = hit.directDownloadUrl
-            val directName = hit.directFileName
-            if (!directUrl.isNullOrBlank() && !directName.isNullOrBlank()) {
-                return@runCatching ModrinthFileInfo(directUrl, directName, hit.directVersion ?: "latest")
-            }
-            require(curseApiKey.isNotBlank()) { "Thiếu CurseForge API Key" }
-            val url = "https://api.curseforge.com/v1/mods/${hit.projectId}/files?pageSize=1"
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 8000
-                readTimeout = 10000
-                setRequestProperty("x-api-key", curseApiKey)
-                setRequestProperty("Accept", "application/json")
-            }
-            val data = try {
-                JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("data")
-            } finally {
-                conn.disconnect()
-            }
-            require(data != null && data.length() > 0) { "Không tìm thấy tệp trên CurseForge" }
-            val f = data.getJSONObject(0)
-            val dl = f.optString("downloadUrl")
-            require(dl.isNotBlank() && dl != "null") { "Tác giả CurseForge khóa tải trực tiếp — hãy mở trang web để tải" }
-            ModrinthFileInfo(dl, f.getString("fileName"), f.optString("displayName", "latest"))
-        }
+    category: DownloadCategory,
+    detail: RemoteProjectDetail?,
+    isLoading: Boolean,
+    error: String?,
+    installedVersions: List<VersionSummary>,
+    targetVersionId: String?,
+    onSelectTargetVersion: (String) -> Unit,
+    downloadingVersionId: String?,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onPreviewImage: (String) -> Unit,
+    onDownloadVersion: (RemoteProjectVersion) -> Unit
+) {
+    val context = LocalContext.current
+    var channelFilter by remember(hit.projectId) { mutableStateOf<ReleaseChannel?>(null) }
+    var matchTargetMc by remember(hit.projectId) { mutableStateOf(false) }
+    var expandDescription by remember(hit.projectId) { mutableStateOf(false) }
+
+    val targetMcVersion = remember(targetVersionId, installedVersions) {
+        installedVersions.firstOrNull { it.id == targetVersionId }?.gameVersion
     }
 
-    runCatching {
-        val cleanBase = modrinthBaseUrl.trim().trimEnd('/').ifBlank { "https://api.modrinth.com/v2" }
-        val apiUrl = "$cleanBase/project/${hit.projectId}/version"
-        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 8000
-            readTimeout = 10000
-            setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
-        }
-        val arr = try {
-            JSONArray(conn.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            conn.disconnect()
-        }
-        require(arr.length() > 0) { "Không có bản phát hành nào" }
-        val verObj = arr.getJSONObject(0)
-        val files = verObj.getJSONArray("files")
-        require(files.length() > 0) { "Không tìm thấy tệp tải về" }
-        val fileObj = files.getJSONObject(0)
-        ModrinthFileInfo(
-            url = fileObj.getString("url"),
-            fileName = fileObj.getString("filename"),
-            versionNumber = verObj.optString("version_number", "latest")
-        )
-    }
-}
-
-private suspend fun downloadFileToDir(url: String, destDir: File, fileName: String): String =
-    withContext(Dispatchers.IO) {
-        destDir.mkdirs()
-        val targetFile = File(destDir, fileName)
-        val dlConn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 20000
-            setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
-        }
-        try {
-            dlConn.inputStream.use { input ->
-                targetFile.outputStream().use { output -> input.copyTo(output) }
+    LazyColumn(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
+        // Top Navigation + Header Card
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại")
+                }
+                Text(hit.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                OutlinedButton(
+                    onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(hit.webUrl))) }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Mở web")
+                }
             }
-        } finally {
-            dlConn.disconnect()
         }
-        fileName
-    }
 
-private fun formatDownloads(count: Long): String = when {
-    count >= 1_000_000 -> String.format("%.1fM", count / 1_000_000.0)
-    count >= 1_000 -> String.format("%.1fK", count / 1_000.0)
-    else -> count.toString()
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RemoteImage(
+                            url = hit.iconUrl,
+                            contentDescription = hit.title,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                            placeholder = { Icon(category.icon, contentDescription = null, modifier = Modifier.size(30.dp)) }
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(hit.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Tác giả: ${hit.author} • ${formatDownloadsCount(hit.downloads)} lượt tải", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val cats = detail?.categories?.ifEmpty { hit.categories } ?: hit.categories
+                            if (cats.isNotEmpty() || detail?.license != null) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
+                                        Text(hit.platform.label, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    detail?.license?.let { lic ->
+                                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                            Text(lic, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    cats.take(4).forEach { cat ->
+                                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                            Text(cat, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val bodyText = detail?.fullBody?.ifBlank { hit.description } ?: hit.description
+                    Text(
+                        text = bodyText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (expandDescription) 80 else 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (bodyText.length > 180) {
+                        TextButton(onClick = { expandDescription = !expandDescription }) {
+                            Text(if (expandDescription) "Thu gọn mô tả" else "Đọc thêm mô tả bài đăng")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Preview Gallery Strip
+        val gallery = detail?.galleryUrls?.ifEmpty { hit.galleryUrls } ?: hit.galleryUrls
+        if (gallery.isNotEmpty()) {
+            item {
+                Text("Ảnh xem trước (nhấn để phóng to)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(gallery) { imgUrl ->
+                        RemoteImage(
+                            url = imgUrl,
+                            contentDescription = "Preview",
+                            modifier = Modifier
+                                .width(190.dp)
+                                .height(108.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .clickable { onPreviewImage(imgUrl) },
+                            placeholder = { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Target Installed Game Version Selector (for Mods, Resource Packs, Shaders)
+        if (category.targetSubFolder != null) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Tải cho phiên bản game đã cài:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        if (installedVersions.isEmpty()) {
+                            Text("Chưa có phiên bản Minecraft nào được cài. Hãy cài 1 phiên bản ở mục Phiên bản trước.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        } else {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                installedVersions.forEach { ver ->
+                                    FilterChip(
+                                        selected = targetVersionId == ver.id,
+                                        onClick = { onSelectTargetVersion(ver.id) },
+                                        label = { Text("${ver.id} (${ver.gameVersion})") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Version Filters
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Danh sách phiên bản (${detail?.versions?.size ?: 0})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(selected = channelFilter == null, onClick = { channelFilter = null }, label = { Text("Tất cả") })
+                    ReleaseChannel.entries.forEach { ch ->
+                        FilterChip(
+                            selected = channelFilter == ch,
+                            onClick = { channelFilter = if (channelFilter == ch) null else ch },
+                            label = { Text(ch.label) }
+                        )
+                    }
+                    if (!targetMcVersion.isNullOrBlank()) {
+                        FilterChip(
+                            selected = matchTargetMc,
+                            onClick = { matchTargetMc = !matchTargetMc },
+                            label = { Text("Khớp MC $targetMcVersion") }
+                        )
+                    }
+                }
+            }
+        }
+
+        when {
+            isLoading -> item {
+                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            error != null -> item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = onRetry) { Text("Thử lại") }
+                }
+            }
+            detail != null -> {
+                val filteredVersions = detail.versions.filter { v ->
+                    val chOk = channelFilter == null || v.releaseChannel == channelFilter
+                    val mcOk = !matchTargetMc || targetMcVersion.isNullOrBlank() ||
+                        v.gameVersions.any { it.equals(targetMcVersion, ignoreCase = true) }
+                    chOk && mcOk
+                }
+                if (filteredVersions.isEmpty()) {
+                    item {
+                        Text("Không có phiên bản nào khớp bộ lọc hiện tại.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                } else {
+                    items(filteredVersions, key = { it.id }) { ver ->
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = ver.releaseChannel.color.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = ver.releaseChannel.label,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ver.releaseChannel.color,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Text(ver.versionNumber, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    val mcText = ver.gameVersions.take(5).joinToString(", ").ifBlank { "-" }
+                                    val loaderText = ver.loaders.joinToString(", ")
+                                    val sizeText = formatFileSize(ver.fileSizeBytes)
+                                    val meta = buildList {
+                                        add("MC: $mcText")
+                                        if (loaderText.isNotBlank()) add(loaderText)
+                                        if (sizeText.isNotBlank()) add(sizeText)
+                                        if (ver.datePublished.isNotBlank()) add(ver.datePublished)
+                                    }.joinToString(" • ")
+                                    Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                FilledTonalButton(
+                                    enabled = downloadingVersionId == null,
+                                    onClick = { onDownloadVersion(ver) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    if (downloadingVersionId == ver.id) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(if (category == DownloadCategory.MODPACK) " Cài" else " Tải")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
