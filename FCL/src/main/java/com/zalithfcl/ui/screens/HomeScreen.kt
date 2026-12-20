@@ -255,7 +255,7 @@ private fun DockedActionMenu(
     val context = LocalContext.current
     val skinRenderer = remember(context) {
         SkinRenderer(context).apply {
-            setAnimation(IdleAnimation(), 0f)
+            playAnimation(IdleAnimation())
         }
     }
     val textureLoader = remember(skinRenderer) { SkinTextureLoader(skinRenderer) }
