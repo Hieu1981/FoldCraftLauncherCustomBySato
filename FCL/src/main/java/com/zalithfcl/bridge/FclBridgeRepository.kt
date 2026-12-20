@@ -105,7 +105,8 @@ data class AccountSummary(
     val typeLabel: String,
     val isSelected: Boolean,
     val raw: Account,
-    val skinLabel: String? = null
+    val skinLabel: String? = null,
+    val skinRevision: Long = 0L
 )
 
 data class VersionSummary(
@@ -232,6 +233,7 @@ class FclBridgeRepository(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("zalith_fcl_ui_prefs", Context.MODE_PRIVATE)
     private val launcherPrefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+    @Volatile private var skinRevisionCounter = 0L
 
     private val _uiPrefs = MutableStateFlow(loadUiPrefs())
     val uiPrefs: StateFlow<UiPreferences> = _uiPrefs.asStateFlow()
@@ -451,7 +453,8 @@ class FclBridgeRepository(private val context: Context) {
                     },
                     isSelected = acc === selectedAcc || acc.identifier == selectedAcc?.identifier,
                     raw = acc,
-                    skinLabel = skinLbl
+                    skinLabel = skinLbl,
+                    skinRevision = skinRevisionCounter
                 )
             }
             _accounts.value = mappedAccounts
@@ -802,6 +805,7 @@ class FclBridgeRepository(private val context: Context) {
                 )
                 Schedulers.androidUIThread().execute {
                     account.skin = newSkin
+                    skinRevisionCounter++
                     refreshAll()
                     toast("Đã áp dụng skin Ely.by cho $username")
                 }

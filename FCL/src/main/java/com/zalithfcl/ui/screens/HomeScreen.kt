@@ -267,8 +267,8 @@ private fun DockedActionMenu(
 
     var avatarBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(selectedAccount?.id, selectedAccount?.raw) {
-        textureLoader.load(selectedAccount?.raw, false)
+    LaunchedEffect(selectedAccount?.id, selectedAccount?.raw, selectedAccount?.skinRevision) {
+        textureLoader.load(selectedAccount?.raw, true)
         avatarBitmap = withContext(Dispatchers.IO) {
             runCatching {
                 val acc = selectedAccount?.raw ?: return@runCatching null
