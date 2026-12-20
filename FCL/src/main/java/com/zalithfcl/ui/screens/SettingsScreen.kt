@@ -881,12 +881,33 @@ fun SettingsScreen(
                                 Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(" Mở Shell FCL")
                             }
+                            Button(
+                                enabled = checkingChannel == null,
+                                onClick = {
+                                    scope.launch {
+                                        checkingChannel = UpdateChannel.CUSTOM_MOD
+                                        val res = repository.checkUpdateChannel(UpdateChannel.CUSTOM_MOD, respectIgnored = false)
+                                        checkingChannel = null
+                                        res.onSuccess { r ->
+                                            if (r != null) updateDialogResult = r
+                                            else android.widget.Toast.makeText(context, "Bản mod hiện đã mới nhất (${BuildConfig.VERSION_NAME}) hoặc chưa có Release mới.", android.widget.Toast.LENGTH_SHORT).show()
+                                        }.onFailure { err ->
+                                            android.widget.Toast.makeText(context, "Lỗi kiểm tra bản mod: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                if (checkingChannel == UpdateChannel.CUSTOM_MOD) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Kiểm tra cập nhật thủ công")
+                            }
                             OutlinedButton(
                                 enabled = checkingChannel == null,
                                 onClick = {
                                     scope.launch {
                                         checkingChannel = UpdateChannel.ZALITH2
-                                        val res = repository.checkUpdateChannel(UpdateChannel.ZALITH2)
+                                        val res = repository.checkUpdateChannel(UpdateChannel.ZALITH2, respectIgnored = false)
                                         checkingChannel = null
                                         res.onSuccess { r ->
                                             if (r != null) updateDialogResult = r
@@ -907,7 +928,7 @@ fun SettingsScreen(
                                 onClick = {
                                     scope.launch {
                                         checkingChannel = UpdateChannel.FCL_ORIGINAL
-                                        val res = repository.checkUpdateChannel(UpdateChannel.FCL_ORIGINAL)
+                                        val res = repository.checkUpdateChannel(UpdateChannel.FCL_ORIGINAL, respectIgnored = false)
                                         checkingChannel = null
                                         res.onSuccess { r ->
                                             if (r != null) updateDialogResult = r
@@ -922,27 +943,6 @@ fun SettingsScreen(
                                 if (checkingChannel == UpdateChannel.FCL_ORIGINAL) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                 else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(" Kiểm tra FCL gốc")
-                            }
-                            FilledTonalButton(
-                                enabled = checkingChannel == null,
-                                onClick = {
-                                    scope.launch {
-                                        checkingChannel = UpdateChannel.CUSTOM_MOD
-                                        val res = repository.checkUpdateChannel(UpdateChannel.CUSTOM_MOD)
-                                        checkingChannel = null
-                                        res.onSuccess { r ->
-                                            if (r != null) updateDialogResult = r
-                                            else android.widget.Toast.makeText(context, "Bản mod hiện đã mới nhất (${BuildConfig.VERSION_NAME}) hoặc chưa có Release mới.", android.widget.Toast.LENGTH_SHORT).show()
-                                        }.onFailure { err ->
-                                            android.widget.Toast.makeText(context, "Lỗi kiểm tra bản mod: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                if (checkingChannel == UpdateChannel.CUSTOM_MOD) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" Kiểm tra cập nhật (Ikawa_Sato)")
                             }
                             OutlinedButton(onClick = { repository.showChangelog() }, shape = RoundedCornerShape(14.dp)) {
                                 Text("Xem Changelog FCL")

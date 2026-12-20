@@ -1454,7 +1454,10 @@ class FclBridgeRepository(private val context: Context) {
         return cleanRemote != cleanCurrent
     }
 
-    suspend fun checkUpdateChannel(channel: UpdateChannel): Result<UpdateCheckResult?> = withContext(Dispatchers.IO) {
+    suspend fun checkUpdateChannel(
+        channel: UpdateChannel,
+        respectIgnored: Boolean = true
+    ): Result<UpdateCheckResult?> = withContext(Dispatchers.IO) {
         runCatching {
             val prefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
             when (channel) {
@@ -1465,7 +1468,7 @@ class FclBridgeRepository(private val context: Context) {
                     val rel = arr[0].asJsonObject
                     val tag = rel.get("tag_name")?.asString ?: return@runCatching null
                     if (!isRemoteTagNewer(tag, "2.9.3")) return@runCatching null
-                    if (prefs.getString("ignore_update_zl2", null) == tag) return@runCatching null
+                    if (respectIgnored && prefs.getString("ignore_update_zl2", null) == tag) return@runCatching null
                     val prerelease = rel.get("prerelease")?.asBoolean == true
                     val htmlUrl = rel.get("html_url")?.asString ?: "https://github.com/ZalithLauncher/ZalithLauncher2/releases"
                     val assets = rel.getAsJsonArray("assets")
@@ -1501,7 +1504,7 @@ class FclBridgeRepository(private val context: Context) {
                         .maxByOrNull { it.versionCode }
                         ?: return@runCatching null
                     val tag = latest.versionName ?: latest.versionCode.toString()
-                    if (prefs.getString("ignore_update_fcl", null) == tag) return@runCatching null
+                    if (respectIgnored && prefs.getString("ignore_update_fcl", null) == tag) return@runCatching null
                     val desc = runCatching { latest.getDisplayDescription(context) }.getOrDefault("")
                     UpdateCheckResult(
                         channel = channel,
@@ -1528,7 +1531,7 @@ class FclBridgeRepository(private val context: Context) {
                             !draft && t.isNotBlank() && isRemoteTagNewer(t, com.tungsten.fcl.BuildConfig.VERSION_NAME)
                         } ?: return@runCatching null
                     val tag = rel.get("tag_name")?.asString ?: return@runCatching null
-                    if (prefs.getString("ignore_update_mod", null) == tag) return@runCatching null
+                    if (respectIgnored && prefs.getString("ignore_update_mod", null) == tag) return@runCatching null
                     val prerelease = rel.get("prerelease")?.asBoolean == true
                     val htmlUrl = rel.get("html_url")?.asString
                         ?: "https://github.com/Hieu1981/FoldCraftLauncherModUibySato/releases"
