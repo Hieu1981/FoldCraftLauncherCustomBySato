@@ -6,9 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -27,18 +33,23 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -60,6 +71,7 @@ import com.tungsten.fclcore.auth.offline.OfflineAccount
 import com.zalithfcl.bridge.AccountSummary
 import com.zalithfcl.bridge.AuthlibServerSummary
 import com.zalithfcl.bridge.OAuthLoginState
+import com.zalithfcl.bridge.OfflineSkinSource
 import kotlinx.coroutines.launch
 
 /**
@@ -68,14 +80,17 @@ import kotlinx.coroutines.launch
  * - Native Compose Microsoft OAuth device-code/browser flow
  * - Authlib-Injector server list & management
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountsScreen(
     accounts: List<AccountSummary>,
     authlibServers: List<AuthlibServerSummary>,
     oauthState: OAuthLoginState,
     onSelectAccount: (Account) -> Unit,
-    onAddOfflineAccount: (String, Boolean) -> Boolean,
-    onSyncElySkin: (OfflineAccount) -> Unit = {},
+    onAddOfflineAccount: (String, Boolean, OfflineSkinSource) -> Boolean,
+    onSyncOfflineSkin: (OfflineAccount, String, OfflineSkinSource) -> Unit = { _, _, _ -> },
+    onApplyLocalSkinUri: (OfflineAccount, Uri, Boolean) -> Unit = { _, _, _ -> },
+    onResetOfflineSkin: (OfflineAccount) -> Unit = {},
     onRemoveAccount: (Account) -> Unit,
     onStartMicrosoftLogin: () -> Unit,
     onDismissOAuth: () -> Unit,
@@ -89,9 +104,24 @@ fun AccountsScreen(
     var showAddOffline by remember { mutableStateOf(false) }
     var showAddAuthlib by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
-    var autoElySkin by remember { mutableStateOf(true) }
+    var autoSyncSkin by remember { mutableStateOf(true) }
+    var addOfflineSkinSource by remember { mutableStateOf(OfflineSkinSource.AUTO_BOTH) }
+    var skinDialogAccount by remember { mutableStateOf<OfflineAccount?>(null) }
+    var skinQueryName by remember { mutableStateOf("") }
+    var skinFetchSource by remember { mutableStateOf(OfflineSkinSource.AUTO_BOTH) }
+    var skinLocalSlim by remember { mutableStateOf(false) }
     var authlibUrl by remember { mutableStateOf("") }
     var addingAuthlib by remember { mutableStateOf(false) }
+
+    val skinPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        val acc = skinDialogAccount
+        if (uri != null && acc != null) {
+            onApplyLocalSkinUri(acc, uri, skinLocalSlim)
+            skinDialogAccount = null
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -162,8 +192,11 @@ fun AccountsScreen(
                             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (item.raw is OfflineAccount) {
-                            IconButton(onClick = { onSyncElySkin(item.raw) }) {
-                                Icon(Icons.Rounded.Face, contentDescription = "Lấy skin Ely.by", tint = MaterialTheme.colorScheme.primary)
+                            IconButton(onClick = {
+                                skinQueryName = item.username
+                                skinDialogAccount = item.raw
+                            }) {
+                                Icon(Icons.Rounded.Face, contentDescription = "Đổi skin", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                         IconButton(onClick = { onRemoveAccount(item.raw) }) {
@@ -224,16 +257,27 @@ fun AccountsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Tự động lấy skin Ely.by", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("Kiểm tra trùng tên trên ely.by và dùng skin của tên đó", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Tự động lấy skin theo tên", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Tự tìm skin trùng tên trên Ely.by / Mojang (NameMC)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = autoElySkin, onCheckedChange = { autoElySkin = it })
+                        Switch(checked = autoSyncSkin, onCheckedChange = { autoSyncSkin = it })
+                    }
+                    if (autoSyncSkin) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OfflineSkinSource.entries.forEach { src ->
+                                FilterChip(
+                                    selected = addOfflineSkinSource == src,
+                                    onClick = { addOfflineSkinSource = src },
+                                    label = { Text(src.label) }
+                                )
+                            }
+                        }
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    if (onAddOfflineAccount(username, autoElySkin)) {
+                    if (onAddOfflineAccount(username, autoSyncSkin, addOfflineSkinSource)) {
                         username = ""
                         showAddOffline = false
                     }
@@ -241,6 +285,90 @@ fun AccountsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAddOffline = false }) { Text("Hủy") }
+            }
+        )
+    }
+
+    skinDialogAccount?.let { acc ->
+        AlertDialog(
+            onDismissRequest = { skinDialogAccount = null },
+            title = { Text("Đổi skin: ${acc.username}") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("1. Lấy skin theo tên người chơi", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = skinQueryName,
+                        onValueChange = { skinQueryName = it },
+                        label = { Text("Tên người chơi (NameMC / Ely.by)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OfflineSkinSource.entries.forEach { src ->
+                            FilterChip(
+                                selected = skinFetchSource == src,
+                                onClick = { skinFetchSource = src },
+                                label = { Text(src.label) }
+                            )
+                        }
+                    }
+                    Button(
+                        enabled = skinQueryName.isNotBlank(),
+                        onClick = {
+                            onSyncOfflineSkin(acc, skinQueryName.trim(), skinFetchSource)
+                            skinDialogAccount = null
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" Tải & Áp dụng skin theo tên")
+                    }
+
+                    HorizontalDivider()
+
+                    Text("2. Chọn ảnh skin từ máy (.png)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !skinLocalSlim,
+                            onClick = { skinLocalSlim = false },
+                            label = { Text("Classic (Steve)") }
+                        )
+                        FilterChip(
+                            selected = skinLocalSlim,
+                            onClick = { skinLocalSlim = true },
+                            label = { Text("Slim (Alex)") }
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { skinPickerLauncher.launch("image/png") },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" Chọn tệp ảnh (.png)")
+                    }
+
+                    HorizontalDivider()
+
+                    OutlinedButton(
+                        onClick = {
+                            onResetOfflineSkin(acc)
+                            skinDialogAccount = null
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Khôi phục skin mặc định")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { skinDialogAccount = null }) { Text("Đóng") }
             }
         )
     }

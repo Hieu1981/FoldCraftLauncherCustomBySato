@@ -402,8 +402,18 @@ fun ZalithMainScreen(
                             authlibServers = authlibServers,
                             oauthState = oauthState,
                             onSelectAccount = { repository.selectAccount(it) },
-                            onAddOfflineAccount = { name, autoEly -> repository.addOfflineAccount(name, autoEly) },
-                            onSyncElySkin = { repository.syncOfflineElySkin(it, silent = false) },
+                            onAddOfflineAccount = { name, autoSync, source ->
+                                repository.addOfflineAccount(name, autoSync, source)
+                            },
+                            onSyncOfflineSkin = { acc, queryName, source ->
+                                repository.syncOfflineSkin(acc, queryName, source, silent = false)
+                            },
+                            onApplyLocalSkinUri = { acc, uri, isSlim ->
+                                repository.applyOfflineLocalSkinUri(acc, uri, isSlim)
+                            },
+                            onResetOfflineSkin = { acc ->
+                                repository.resetOfflineSkin(acc)
+                            },
                             onRemoveAccount = { repository.removeAccount(it) },
                             onStartMicrosoftLogin = { repository.startMicrosoftOAuthLogin() },
                             onDismissOAuth = { repository.dismissOAuthState() },

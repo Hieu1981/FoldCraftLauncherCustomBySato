@@ -109,6 +109,12 @@ data class AccountSummary(
     val skinRevision: Long = 0L
 )
 
+enum class OfflineSkinSource(val id: String, val label: String) {
+    AUTO_BOTH("both", "Tự động (Ely.by + Mojang)"),
+    ELY_BY("ely", "Ely.by"),
+    MOJANG("mojang", "Mojang / NameMC")
+}
+
 data class VersionSummary(
     val id: String,
     val gameVersion: String,
@@ -690,7 +696,11 @@ class FclBridgeRepository(private val context: Context) {
         toast("Đã chuyển tài khoản: ${account.username}")
     }
 
-    fun addOfflineAccount(username: String, autoElySkin: Boolean = true): Boolean {
+    fun addOfflineAccount(
+        username: String,
+        autoSyncSkin: Boolean = true,
+        skinSource: OfflineSkinSource = OfflineSkinSource.AUTO_BOTH
+    ): Boolean {
         val clean = username.trim()
         if (clean.isEmpty()) {
             toast("Tên người chơi không được để trống")
@@ -703,8 +713,8 @@ class FclBridgeRepository(private val context: Context) {
             Accounts.setSelectedAccount(account)
             refreshAll()
             toast("Đã thêm tài khoản Offline: $clean")
-            if (autoElySkin) {
-                syncOfflineElySkin(account, silent = true)
+            if (autoSyncSkin) {
+                syncOfflineSkin(account, queryName = clean, source = skinSource, silent = true)
             }
             true
         }.getOrElse {
@@ -714,46 +724,112 @@ class FclBridgeRepository(private val context: Context) {
     }
 
     fun syncOfflineElySkin(account: OfflineAccount, silent: Boolean = false) {
-        val username = account.username?.trim().orEmpty()
-        if (username.isEmpty()) return
+        syncOfflineSkin(
+            account = account,
+            queryName = account.username?.trim().orEmpty(),
+            source = OfflineSkinSource.ELY_BY,
+            silent = silent
+        )
+    }
+
+    fun syncOfflineSkin(
+        account: OfflineAccount,
+        queryName: String = account.username?.trim().orEmpty(),
+        source: OfflineSkinSource = OfflineSkinSource.AUTO_BOTH,
+        silent: Boolean = false
+    ) {
+        val targetName = queryName.trim().ifBlank { account.username?.trim().orEmpty() }
+        if (targetName.isEmpty()) return
         Schedulers.io().execute {
             runCatching {
-                val encoded = java.net.URLEncoder.encode(username, "UTF-8")
-                val conn = (java.net.URL("https://skinsystem.ely.by/textures/$encoded").openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 6000
-                    readTimeout = 6000
-                    setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                val encoded = java.net.URLEncoder.encode(targetName, "UTF-8")
+
+                fun fetchElyTextures(): Triple<String, String?, Boolean>? {
+                    val conn = (java.net.URL("https://skinsystem.ely.by/textures/$encoded").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 6000
+                        readTimeout = 6000
+                        setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                    }
+                    val code = conn.responseCode
+                    val body = try {
+                        if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                    } finally {
+                        conn.disconnect()
+                    }
+                    if (body.isBlank()) return null
+                    val root = org.json.JSONObject(body)
+                    val skinObj = root.optJSONObject("SKIN") ?: return null
+                    val skinUrl = skinObj.optString("url").takeIf { it.isNotBlank() } ?: return null
+                    val isSlim = skinObj.optJSONObject("metadata")?.optString("model")
+                        ?.equals("slim", ignoreCase = true) == true
+                    val capeUrl = root.optJSONObject("CAPE")?.optString("url")?.takeIf { it.isNotBlank() }
+                    return Triple(skinUrl, capeUrl, isSlim)
                 }
-                val code = conn.responseCode
-                val body = try {
-                    if (code in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
-                } finally {
-                    conn.disconnect()
+
+                fun fetchMojangTextures(): Triple<String, String?, Boolean>? {
+                    val profileConn = (java.net.URL("https://api.mojang.com/users/profiles/minecraft/$encoded").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 6000
+                        readTimeout = 6000
+                        setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                    }
+                    val profileBody = try {
+                        if (profileConn.responseCode in 200..299) profileConn.inputStream.bufferedReader().use { it.readText() } else ""
+                    } finally {
+                        profileConn.disconnect()
+                    }
+                    if (profileBody.isBlank()) return null
+                    val mojangUuid = org.json.JSONObject(profileBody).optString("id").takeIf { it.isNotBlank() } ?: return null
+
+                    val sessionConn = (java.net.URL("https://sessionserver.mojang.com/session/minecraft/profile/$mojangUuid").openConnection() as java.net.HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 6000
+                        readTimeout = 6000
+                        setRequestProperty("User-Agent", "FoldCraftLauncher-ModUI/1.0")
+                    }
+                    val sessionBody = try {
+                        if (sessionConn.responseCode in 200..299) sessionConn.inputStream.bufferedReader().use { it.readText() } else ""
+                    } finally {
+                        sessionConn.disconnect()
+                    }
+                    if (sessionBody.isBlank()) return null
+                    val props = org.json.JSONObject(sessionBody).optJSONArray("properties") ?: return null
+                    for (i in 0 until props.length()) {
+                        val prop = props.optJSONObject(i) ?: continue
+                        if (prop.optString("name") == "textures") {
+                            val b64 = prop.optString("value")
+                            val decoded = String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), StandardCharsets.UTF_8)
+                            val textures = org.json.JSONObject(decoded).optJSONObject("textures") ?: continue
+                            val skinObj = textures.optJSONObject("SKIN") ?: continue
+                            val skinUrl = skinObj.optString("url").takeIf { it.isNotBlank() } ?: continue
+                            val isSlim = skinObj.optJSONObject("metadata")?.optString("model")
+                                ?.equals("slim", ignoreCase = true) == true
+                            val capeUrl = textures.optJSONObject("CAPE")?.optString("url")?.takeIf { it.isNotBlank() }
+                            return Triple(skinUrl, capeUrl, isSlim)
+                        }
+                    }
+                    return null
                 }
-                if (body.isBlank()) {
+
+                val resolved: Pair<String, Triple<String, String?, Boolean>>? = when (source) {
+                    OfflineSkinSource.ELY_BY -> fetchElyTextures()?.let { "Ely.by" to it }
+                    OfflineSkinSource.MOJANG -> fetchMojangTextures()?.let { "Mojang" to it }
+                    OfflineSkinSource.AUTO_BOTH -> fetchElyTextures()?.let { "Ely.by" to it }
+                        ?: fetchMojangTextures()?.let { "Mojang" to it }
+                }
+
+                if (resolved == null) {
                     if (!silent) {
                         Schedulers.androidUIThread().execute {
-                            toast("Không tìm thấy skin Ely.by cho tên \"$username\"")
+                            toast("Không tìm thấy skin (${source.label}) cho \"$targetName\"")
                         }
                     }
                     return@runCatching
                 }
 
-                val root = org.json.JSONObject(body)
-                val skinObj = root.optJSONObject("SKIN")
-                val skinUrl = skinObj?.optString("url")?.takeIf { it.isNotBlank() }
-                if (skinUrl == null) {
-                    if (!silent) {
-                        Schedulers.androidUIThread().execute {
-                            toast("Tài khoản Ely.by \"$username\" chưa đặt skin")
-                        }
-                    }
-                    return@runCatching
-                }
-
-                val isSlim = skinObj.optJSONObject("metadata")?.optString("model")
-                    ?.equals("slim", ignoreCase = true) == true
+                val (sourceName, triple) = resolved
+                val (skinUrl, capeUrl, isSlim) = triple
                 val model = if (isSlim) {
                     com.tungsten.fclcore.auth.yggdrasil.TextureModel.ALEX
                 } else {
@@ -761,8 +837,8 @@ class FclBridgeRepository(private val context: Context) {
                 }
 
                 val skinDir = File(FCLPath.SKIN_DIR).apply { mkdirs() }
-                val safeName = username.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                val skinFile = File(skinDir, "ely_${safeName}.png")
+                val safeName = (account.username ?: targetName).replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val skinFile = File(skinDir, "${sourceName.lowercase()}_${safeName}.png")
                 val dlConn = (java.net.URL(skinUrl.replace("http://", "https://")).openConnection() as java.net.HttpURLConnection).apply {
                     connectTimeout = 8000
                     readTimeout = 10000
@@ -776,10 +852,9 @@ class FclBridgeRepository(private val context: Context) {
                     dlConn.disconnect()
                 }
 
-                val capeUrl = root.optJSONObject("CAPE")?.optString("url")?.takeIf { it.isNotBlank() }
                 var capePath: String? = null
                 if (capeUrl != null) {
-                    val capeFile = File(skinDir, "ely_${safeName}_cape.png")
+                    val capeFile = File(skinDir, "${sourceName.lowercase()}_${safeName}_cape.png")
                     runCatching {
                         val capeConn = (java.net.URL(capeUrl.replace("http://", "https://")).openConnection() as java.net.HttpURLConnection).apply {
                             connectTimeout = 8000
@@ -807,16 +882,57 @@ class FclBridgeRepository(private val context: Context) {
                     account.skin = newSkin
                     skinRevisionCounter++
                     refreshAll()
-                    toast("Đã áp dụng skin Ely.by cho $username")
+                    toast("Đã áp dụng skin $sourceName ($targetName) cho ${account.username}")
                 }
             }.onFailure { err ->
                 if (!silent) {
                     Schedulers.androidUIThread().execute {
-                        toast("Lỗi tải skin Ely.by: ${err.message}")
+                        toast("Lỗi tải skin: ${err.message}")
                     }
                 }
             }
         }
+    }
+
+    fun applyOfflineLocalSkinUri(account: OfflineAccount, uri: android.net.Uri, isSlim: Boolean) {
+        Schedulers.io().execute {
+            runCatching {
+                val skinDir = File(FCLPath.SKIN_DIR).apply { mkdirs() }
+                val safeName = (account.username ?: "player").replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val destFile = File(skinDir, "local_${safeName}_${System.currentTimeMillis()}.png")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    destFile.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("Không đọc được tệp ảnh đã chọn")
+                val model = if (isSlim) {
+                    com.tungsten.fclcore.auth.yggdrasil.TextureModel.ALEX
+                } else {
+                    com.tungsten.fclcore.auth.yggdrasil.TextureModel.STEVE
+                }
+                val newSkin = com.tungsten.fclcore.auth.offline.Skin(
+                    com.tungsten.fclcore.auth.offline.Skin.Type.LOCAL_FILE,
+                    model,
+                    destFile.absolutePath,
+                    null
+                )
+                Schedulers.androidUIThread().execute {
+                    account.skin = newSkin
+                    skinRevisionCounter++
+                    refreshAll()
+                    toast("Đã đổi skin từ ảnh cho ${account.username}")
+                }
+            }.onFailure { err ->
+                Schedulers.androidUIThread().execute {
+                    toast("Không thể đặt skin: ${err.message}")
+                }
+            }
+        }
+    }
+
+    fun resetOfflineSkin(account: OfflineAccount) {
+        account.skin = null
+        skinRevisionCounter++
+        refreshAll()
+        toast("Đã khôi phục skin mặc định cho ${account.username}")
     }
 
     fun removeAccount(account: Account) {
