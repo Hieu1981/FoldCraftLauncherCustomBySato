@@ -1182,7 +1182,7 @@ class FclBridgeRepository(private val context: Context) {
                         val items = list.getVersions("").mapNotNull { rv ->
                             val grv = rv as? GameRemoteVersion ?: return@mapNotNull null
                             RemoteGameVersionItem(id = grv.gameVersion, type = grv.versionType, raw = grv)
-                        }
+                        }.sortedWith { a, b -> a.raw.compareTo(b.raw) }
                         onResult(Result.success(items))
                     }
                 }

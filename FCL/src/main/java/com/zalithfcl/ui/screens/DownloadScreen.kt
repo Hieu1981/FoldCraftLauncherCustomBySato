@@ -159,6 +159,8 @@ fun DownloadScreen(
 
     // Game versions state
     var remoteGameVersions by remember { mutableStateOf<List<RemoteGameVersionItem>>(emptyList()) }
+    var isFetchingRemoteVersions by remember { mutableStateOf(false) }
+    var lastRemoteVersionsFetchMs by remember { mutableStateOf(0L) }
     var verFilter by remember { mutableStateOf(GameVerFilter.RELEASE) }
     var installTarget by remember { mutableStateOf<RemoteGameVersionItem?>(null) }
     var customInstanceName by remember { mutableStateOf("") }
@@ -189,13 +191,31 @@ fun DownloadScreen(
     var modrinthBaseDraft by remember { mutableStateOf(repository.getModrinthApiBaseUrl()) }
     var curseKeyDraft by remember { mutableStateOf(repository.getEffectiveCurseApiKey()) }
 
+    fun refreshRemoteGameVersions(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val isStale = now - lastRemoteVersionsFetchMs > 5 * 60 * 1000L
+        if (isFetchingRemoteVersions) return
+        if (!force && remoteGameVersions.isNotEmpty() && !isStale) return
+        isFetchingRemoteVersions = true
+        repository.fetchRemoteGameVersions { res ->
+            isFetchingRemoteVersions = false
+            res.onSuccess { list ->
+                remoteGameVersions = list
+                lastRemoteVersionsFetchMs = System.currentTimeMillis()
+            }
+        }
+    }
+
     fun loadGameVersions() {
         isLoading = true
         errorMessage = null
+        isFetchingRemoteVersions = true
         repository.fetchRemoteGameVersions { res ->
             isLoading = false
+            isFetchingRemoteVersions = false
             res.onSuccess { list ->
                 remoteGameVersions = list
+                lastRemoteVersionsFetchMs = System.currentTimeMillis()
             }.onFailure { err ->
                 errorMessage = "Lỗi tải danh sách Minecraft: ${err.message}"
             }
@@ -350,6 +370,10 @@ fun DownloadScreen(
             detailLoading = false
             detailError = "Không tìm thấy trang chi tiết cho ${target.name} trên Modrinth / CurseForge."
         }
+    }
+
+    LaunchedEffect(Unit) {
+        refreshRemoteGameVersions(force = true)
     }
 
     LaunchedEffect(category, searchPlatform, filterMcVersion, filterLoader, filterSort) {
@@ -754,10 +778,8 @@ fun DownloadScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             expandVersionPicker = !expandVersionPicker
-                                            if (expandVersionPicker && remoteGameVersions.isEmpty()) {
-                                                repository.fetchRemoteGameVersions { res ->
-                                                    res.onSuccess { remoteGameVersions = it }
-                                                }
+                                            if (expandVersionPicker) {
+                                                refreshRemoteGameVersions(force = false)
                                             }
                                         }
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -803,48 +825,120 @@ fun DownloadScreen(
                                             onValueChange = { versionSearchDraft = it },
                                             placeholder = { Text("Tìm phiên bản (vd: 1.21.1)") },
                                             singleLine = true,
+                                            trailingIcon = {
+                                                if (isFetchingRemoteVersions) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(18.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    IconButton(
+                                                        onClick = { refreshRemoteGameVersions(force = true) },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Refresh,
+                                                            contentDescription = "Cập nhật danh sách phiên bản",
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            },
                                             shape = RoundedCornerShape(14.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                         val activeGameVer = installedVersions.firstOrNull { it.id == selectedVersionName }?.gameVersion
-                                        val allMcVers = remember(remoteGameVersions, activeGameVer) {
-                                            buildList {
-                                                if (!activeGameVer.isNullOrBlank()) add(activeGameVer)
-                                                addAll(listOf("1.21.4", "1.21.3", "1.21.1", "1.21", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.19.2", "1.18.2", "1.16.5", "1.12.2"))
-                                                remoteGameVersions
-                                                    .filter { it.type == ComponentRemoteVersion.Type.RELEASE }
-                                                    .forEach { add(it.id) }
-                                            }.distinct()
+                                        val allMcVers = remember(remoteGameVersions) {
+                                            val releases = remoteGameVersions
+                                                .filter { it.type == ComponentRemoteVersion.Type.RELEASE }
+                                                .map { it.id }
+                                                .distinct()
+                                            if (releases.isNotEmpty()) releases
+                                            else listOf("1.21.11", "1.21.4", "1.21.3", "1.21.1", "1.21", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.19.2", "1.18.2", "1.16.5", "1.12.2", "1.8.9", "1.7.10")
                                         }
                                         val matchedVers = remember(allMcVers, versionSearchDraft) {
-                                            if (versionSearchDraft.isBlank()) allMcVers.take(24)
-                                            else allMcVers.filter { it.contains(versionSearchDraft.trim(), ignoreCase = true) }.take(24)
+                                            val q = versionSearchDraft.trim()
+                                            if (q.isEmpty()) allMcVers
+                                            else allMcVers.filter { it.contains(q, ignoreCase = true) }
                                         }
-                                        FlowRow(
+                                        LazyColumn(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .heightIn(max = 170.dp)
-                                                .verticalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                .heightIn(max = 220.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            FilterChip(
-                                                selected = filterMcVersion == null,
-                                                onClick = {
-                                                    filterMcVersion = null
-                                                    expandVersionPicker = false
-                                                },
-                                                label = { Text("Tất cả") }
-                                            )
-                                            matchedVers.forEach { ver ->
-                                                FilterChip(
-                                                    selected = filterMcVersion == ver,
-                                                    onClick = {
-                                                        filterMcVersion = ver
-                                                        expandVersionPicker = false
-                                                    },
-                                                    label = { Text(if (ver == activeGameVer) "$ver ★" else ver) }
-                                                )
+                                            if (versionSearchDraft.isBlank()) {
+                                                item(key = "__all__") {
+                                                    val isSelected = filterMcVersion == null
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable {
+                                                                filterMcVersion = null
+                                                                expandVersionPicker = false
+                                                            }
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text(
+                                                                text = "Tất cả",
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                                            )
+                                                            if (isSelected) {
+                                                                Text(
+                                                                    text = "✓",
+                                                                    style = MaterialTheme.typography.labelMedium,
+                                                                    color = MaterialTheme.colorScheme.primary
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            items(matchedVers, key = { it }) { ver ->
+                                                val isSelected = filterMcVersion == ver
+                                                val isActive = ver == activeGameVer
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            filterMcVersion = ver
+                                                            expandVersionPicker = false
+                                                        }
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(
+                                                            text = if (isActive) "$ver ★" else ver,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = if (isSelected || isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        if (isActive) {
+                                                            Text(
+                                                                text = "Đang dùng",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.primary
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
