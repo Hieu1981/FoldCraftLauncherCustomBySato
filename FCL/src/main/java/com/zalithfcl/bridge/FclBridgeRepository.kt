@@ -1216,8 +1216,9 @@ class FclBridgeRepository(private val context: Context) {
                         cont.resumeWith(Result.success(Result.success(versions)))
                     }
                 }
-            ).start()
+            ).executor()
             cont.invokeOnCancellation { executor.cancel() }
+            executor.start()
         }.onFailure { err ->
             if (cont.isActive) cont.resumeWith(Result.success(Result.failure(err)))
         }
