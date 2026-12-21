@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +44,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
@@ -79,6 +83,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1510,7 +1515,7 @@ fun DownloadScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ProjectDetailView(
     modifier: Modifier = Modifier,
@@ -1529,15 +1534,18 @@ private fun ProjectDetailView(
     onDownloadVersion: (RemoteProjectVersion) -> Unit
 ) {
     val context = LocalContext.current
+    val listState = rememberLazyListState()
     var channelFilter by remember(hit.projectId) { mutableStateOf<ReleaseChannel?>(null) }
     var matchTargetMc by remember(hit.projectId) { mutableStateOf(false) }
     var expandDescription by remember(hit.projectId) { mutableStateOf(false) }
+    var currentPage by remember(hit.projectId, channelFilter, matchTargetMc) { mutableIntStateOf(1) }
 
     val targetMcVersion = remember(targetVersionId, installedVersions) {
         installedVersions.firstOrNull { it.id == targetVersionId }?.gameVersion
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 16.dp)
@@ -1646,28 +1654,86 @@ private fun ProjectDetailView(
             }
         }
 
-        // Version Filters
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Danh sách phiên bản (${detail?.versions?.size ?: 0})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val filteredVersions = detail?.versions?.filter { v ->
+            val chOk = channelFilter == null || v.releaseChannel == channelFilter
+            val mcOk = !matchTargetMc || targetMcVersion.isNullOrBlank() ||
+                v.gameVersions.any { it.equals(targetMcVersion, ignoreCase = true) }
+            chOk && mcOk
+        }.orEmpty()
+        val pageSize = 10
+        val totalPages = ((filteredVersions.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+        val safePage = currentPage.coerceIn(1, totalPages)
+        val pageItems = filteredVersions.drop((safePage - 1) * pageSize).take(pageSize)
+
+        // Sticky Version Filters & Pagination Bar (remains visible when scrolling)
+        stickyHeader {
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                tonalElevation = 2.dp,
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilterChip(selected = channelFilter == null, onClick = { channelFilter = null }, label = { Text("Tất cả") })
-                    ReleaseChannel.entries.forEach { ch ->
-                        FilterChip(
-                            selected = channelFilter == ch,
-                            onClick = { channelFilter = if (channelFilter == ch) null else ch },
-                            label = { Text(ch.label) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Danh sách phiên bản (${filteredVersions.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
                         )
+                        if (filteredVersions.isNotEmpty()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                IconButton(
+                                    enabled = safePage > 1,
+                                    onClick = { currentPage = (safePage - 1).coerceAtLeast(1) },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Trang trước")
+                                }
+                                Text(
+                                    "$safePage / $totalPages",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                IconButton(
+                                    enabled = safePage < totalPages,
+                                    onClick = { currentPage = (safePage + 1).coerceAtMost(totalPages) },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Trang sau")
+                                }
+                            }
+                        }
                     }
-                    if (!targetMcVersion.isNullOrBlank()) {
-                        FilterChip(
-                            selected = matchTargetMc,
-                            onClick = { matchTargetMc = !matchTargetMc },
-                            label = { Text("Khớp MC $targetMcVersion") }
-                        )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(selected = channelFilter == null, onClick = { channelFilter = null }, label = { Text("Tất cả") })
+                        ReleaseChannel.entries.forEach { ch ->
+                            FilterChip(
+                                selected = channelFilter == ch,
+                                onClick = { channelFilter = if (channelFilter == ch) null else ch },
+                                label = { Text(ch.label) }
+                            )
+                        }
+                        if (!targetMcVersion.isNullOrBlank()) {
+                            FilterChip(
+                                selected = matchTargetMc,
+                                onClick = { matchTargetMc = !matchTargetMc },
+                                label = { Text("Khớp MC $targetMcVersion") }
+                            )
+                        }
                     }
                 }
             }
@@ -1687,18 +1753,12 @@ private fun ProjectDetailView(
                 }
             }
             detail != null -> {
-                val filteredVersions = detail.versions.filter { v ->
-                    val chOk = channelFilter == null || v.releaseChannel == channelFilter
-                    val mcOk = !matchTargetMc || targetMcVersion.isNullOrBlank() ||
-                        v.gameVersions.any { it.equals(targetMcVersion, ignoreCase = true) }
-                    chOk && mcOk
-                }
                 if (filteredVersions.isEmpty()) {
                     item {
                         Text("Không có phiên bản nào khớp bộ lọc hiện tại.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
-                    items(filteredVersions, key = { it.id }) { ver ->
+                    items(pageItems, key = { it.id }) { ver ->
                         Card(
                             shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -1746,6 +1806,40 @@ private fun ProjectDetailView(
                                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Text(if (category == DownloadCategory.MODPACK) " Cài" else " Tải")
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    if (totalPages > 1) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    enabled = safePage > 1,
+                                    onClick = { currentPage = (safePage - 1).coerceAtLeast(1) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(" Trang trước")
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    "Trang $safePage / $totalPages",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                OutlinedButton(
+                                    enabled = safePage < totalPages,
+                                    onClick = { currentPage = (safePage + 1).coerceAtMost(totalPages) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Trang sau ")
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
