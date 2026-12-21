@@ -1,8 +1,8 @@
 {
-  "id": 2,
+  "id": 3,
   "enabled": true,
-  "title": "Message from Sato",
-  "message": "Cảm ơn bạn đã sử dụng phiên bản này!\n- Tính năng đăng nhập tài khoản Microsoft hiện đang được xét duyệt, sẽ có thông báo sau khi hoàn tất.\n- Hiện tại đây là phiên bản beta nên còn nhiều chỗ sai sót, nếu gặp lỗi trong quá trình sử dụng bạn có thể góp ý qua email của tôi: ikawa.sato000@gmail.com\n\nEnglish:\nThank you for using this version!\n- The Microsoft account login feature is currently awaiting approval from Mojang; a notification will be sent once it is ready.\n- As this is a beta version, there may still be some issues. If you encounter any errors while using it, please feel free to provide feedback via my email: ikawa.sato000@gmail.com",
-  "actionText": "View the release",
+  "title": "Cập nhật beta0.0.3 — Message from Sato",
+  "message": "Đã có bản cập nhật beta0.0.3!\n• Chọn Vanilla hoặc Mod Loader (Fabric, Forge, NeoForge, Quilt, OptiFine) ngay khi tải phiên bản Minecraft.\n• Hỗ trợ cập nhật, thay đổi hoặc gỡ Mod Loader cho các phiên bản đã cài.\n• Phân trang 10 phiên bản/trang trong mục tải Mod kèm thanh lọc Release/Beta/Alpha ghim nổi.\n• Tính năng đăng nhập Microsoft vẫn đang chờ Mojang phê duyệt.\n• Góp ý / báo lỗi qua email: ikawa.sato000@gmail.com\n\nEnglish:\nUpdate beta0.0.3 is out!\n• Choose Vanilla or Mod Loaders (Fabric, Forge, NeoForge, Quilt, OptiFine) when downloading a Minecraft version.\n• Update, change, or remove Mod Loaders for installed versions.\n• 10-per-page pagination & sticky Release/Beta/Alpha filters in mod downloads.\n• Microsoft login is still awaiting Mojang approval.\n• Feedback: ikawa.sato000@gmail.com",
+  "actionText": "Xem bản phát hành",
   "actionUrl": "https://github.com/Hieu1981/FoldCraftLauncherModUibySato/releases"
 }
