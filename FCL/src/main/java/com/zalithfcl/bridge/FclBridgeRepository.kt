@@ -44,6 +44,7 @@ import com.tungsten.fclcore.auth.authlibinjector.AuthlibInjectorServer
 import com.tungsten.fclcore.auth.microsoft.MicrosoftAccount
 import com.tungsten.fclcore.auth.offline.OfflineAccount
 import com.tungsten.fclcore.download.ComponentRemoteVersion
+import com.tungsten.fclcore.download.LibraryAnalyzer
 import com.tungsten.fclcore.download.game.GameRemoteVersion
 import com.tungsten.fclcore.game.GameComponentType
 import com.tungsten.fclcore.game.JavaVersion
@@ -114,6 +115,12 @@ enum class OfflineSkinSource(val id: String, val label: String) {
     ELY_BY("ely", "Ely.by"),
     MOJANG("mojang", "Mojang / NameMC")
 }
+
+data class InstalledLoaderInfo(
+    val type: GameComponentType,
+    val label: String,
+    val version: String?
+)
 
 data class VersionSummary(
     val id: String,
@@ -1192,20 +1199,34 @@ class FclBridgeRepository(private val context: Context) {
         }
     }
 
+    suspend fun fetchComponentVersions(
+        gameVersion: String,
+        componentType: GameComponentType
+    ): Result<List<ComponentRemoteVersion>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val list = currentProfile().getDependency().getVersionList(componentType)
+            list.loadAsync(gameVersion).run()
+            list.getVersions(gameVersion).sortedDescending()
+        }
+    }
+
     fun installGameVersion(
         activityContext: Context,
         instanceName: String,
         gameVersion: String,
+        selectedLoaders: List<ComponentRemoteVersion> = emptyList(),
         onComplete: (Boolean, String?) -> Unit
     ) {
         val cleanName = instanceName.trim().ifEmpty { gameVersion }
-        val task = currentProfile().getDependency().gameBuilder()
+        val builder = currentProfile().getDependency().gameBuilder()
             .name(cleanName)
             .gameVersion(gameVersion)
-            .buildAsync()
+        selectedLoaders.forEach { builder.version(it) }
+        val task = builder.buildAsync()
         val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
         val executor = task.executor()
-        dialog.setTitle("Đang cài Minecraft $gameVersion")
+        val loaderSuffix = if (selectedLoaders.isEmpty()) "" else " (${selectedLoaders.joinToString(" + ") { it.componentType.patchId }})"
+        dialog.setTitle("Đang cài Minecraft $gameVersion$loaderSuffix")
         dialog.setExecutor(executor, true)
         executor.addTaskListener(object : TaskListener() {
             override fun onStop(success: Boolean, taskExecutor: TaskExecutor) {
@@ -1220,6 +1241,113 @@ class FclBridgeRepository(private val context: Context) {
                         val err = taskExecutor.exception?.message ?: "Cài đặt thất bại"
                         toast(err)
                         onComplete(false, err)
+                    }
+                }
+            }
+        })
+        dialog.show()
+        executor.start()
+    }
+
+    fun getInstalledLoaders(versionId: String): List<InstalledLoaderInfo> {
+        val repo = currentProfile().repository
+        val baseVersion = runCatching { repo.getVersion(versionId) }.getOrNull() ?: return emptyList()
+        val resolved = runCatching { baseVersion.resolvePreservingPatches(repo) }.getOrDefault(baseVersion)
+        val gameVer = repo.getGameVersion(resolved).orElse("")
+        val analyzer = LibraryAnalyzer.analyze(resolved, gameVer)
+
+        val supported = listOf(
+            GameComponentType.FABRIC to "Fabric" to LibraryAnalyzer.LibraryType.FABRIC,
+            GameComponentType.FABRIC_API to "Fabric API" to LibraryAnalyzer.LibraryType.FABRIC_API,
+            GameComponentType.FORGE to "Forge" to LibraryAnalyzer.LibraryType.FORGE,
+            GameComponentType.NEO_FORGE to "NeoForge" to LibraryAnalyzer.LibraryType.NEO_FORGE,
+            GameComponentType.QUILT to "Quilt" to LibraryAnalyzer.LibraryType.QUILT,
+            GameComponentType.OPTIFINE to "OptiFine" to LibraryAnalyzer.LibraryType.OPTIFINE,
+            GameComponentType.LITELOADER to "LiteLoader" to LibraryAnalyzer.LibraryType.LITELOADER,
+            GameComponentType.CLEANROOM to "Cleanroom" to LibraryAnalyzer.LibraryType.CLEANROOM
+        )
+        return supported.map { (pair, libType) ->
+            val (compType, label) = pair
+            val ver = analyzer.getVersion(libType).orElse(null)
+            InstalledLoaderInfo(compType, label, ver)
+        }
+    }
+
+    fun installOrUpdateLoader(
+        activityContext: Context,
+        versionId: String,
+        remoteVersion: ComponentRemoteVersion,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        val profile = currentProfile()
+        val repo = profile.repository
+        val baseVersion = runCatching { repo.getVersion(versionId) }.getOrNull()
+        if (baseVersion == null) {
+            toast("Không tìm thấy phiên bản $versionId")
+            onComplete(false)
+            return
+        }
+        val task = profile.getDependency()
+            .installLibraryAsync(baseVersion, remoteVersion)
+            .thenComposeAsync(repo::saveAsync)
+        val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
+        val executor = task.executor()
+        dialog.setTitle("Cài / Cập nhật ${remoteVersion.componentType.patchId} ${remoteVersion.selfVersion}")
+        dialog.setExecutor(executor, true)
+        executor.addTaskListener(object : TaskListener() {
+            override fun onStop(success: Boolean, taskExecutor: TaskExecutor) {
+                Schedulers.androidUIThread().execute {
+                    if (success) {
+                        runCatching { repo.reloadVersionFromDisk(versionId) }
+                        refreshVersionsAsync()
+                        refreshAll()
+                        toast("Đã cập nhật ${remoteVersion.componentType.patchId} (${remoteVersion.selfVersion})")
+                        onComplete(true)
+                    } else {
+                        toast(taskExecutor.exception?.message ?: "Cập nhật Mod Loader thất bại")
+                        onComplete(false)
+                    }
+                }
+            }
+        })
+        dialog.show()
+        executor.start()
+    }
+
+    fun removeLoader(
+        activityContext: Context,
+        versionId: String,
+        componentType: GameComponentType,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        val profile = currentProfile()
+        val repo = profile.repository
+        val baseVersion = runCatching { repo.getVersion(versionId) }.getOrNull()
+        if (baseVersion == null) {
+            toast("Không tìm thấy phiên bản $versionId")
+            onComplete(false)
+            return
+        }
+        val resolved = baseVersion.resolvePreservingPatches(repo)
+        val task = profile.getDependency()
+            .removeLibraryAsync(resolved, componentType.patchId)
+            .thenComposeAsync(repo::saveAsync)
+        val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
+        val executor = task.executor()
+        dialog.setTitle("Đang gỡ ${componentType.patchId} khỏi $versionId")
+        dialog.setExecutor(executor, true)
+        executor.addTaskListener(object : TaskListener() {
+            override fun onStop(success: Boolean, taskExecutor: TaskExecutor) {
+                Schedulers.androidUIThread().execute {
+                    if (success) {
+                        runCatching { repo.reloadVersionFromDisk(versionId) }
+                        refreshVersionsAsync()
+                        refreshAll()
+                        toast("Đã gỡ ${componentType.patchId} khỏi $versionId")
+                        onComplete(true)
+                    } else {
+                        toast(taskExecutor.exception?.message ?: "Không thể gỡ ${componentType.patchId}")
+                        onComplete(false)
                     }
                 }
             }

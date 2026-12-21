@@ -96,6 +96,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tungsten.fcl.setting.DownloadSource
 import com.tungsten.fclcore.download.ComponentRemoteVersion
+import com.tungsten.fclcore.game.GameComponentType
 import com.tungsten.fcllibrary.component.FCLActivity
 import com.zalithfcl.bridge.FclBridgeRepository
 import com.zalithfcl.bridge.LocalModSummary
@@ -1098,34 +1099,169 @@ fun DownloadScreen(
         }
     }
 
-    // Install Minecraft Version Dialog
+    // Install Minecraft Version Dialog (Vanilla or Mod Loader)
     installTarget?.let { target ->
+        var selectedLoaderType by remember(target.id) { mutableStateOf<GameComponentType?>(null) }
+        var loaderVersions by remember(target.id) { mutableStateOf<List<ComponentRemoteVersion>>(emptyList()) }
+        var loadingLoaders by remember(target.id) { mutableStateOf(false) }
+        var loaderError by remember(target.id) { mutableStateOf<String?>(null) }
+        var selectedLoaderVersion by remember(target.id) { mutableStateOf<ComponentRemoteVersion?>(null) }
+        var userEditedName by remember(target.id) { mutableStateOf(false) }
+
+        LaunchedEffect(target.id, selectedLoaderType) {
+            val lType = selectedLoaderType
+            if (lType == null) {
+                loaderVersions = emptyList()
+                selectedLoaderVersion = null
+                loaderError = null
+                loadingLoaders = false
+                if (!userEditedName) customInstanceName = target.id
+            } else {
+                loadingLoaders = true
+                loaderError = null
+                selectedLoaderVersion = null
+                val res = repository.fetchComponentVersions(target.id, lType)
+                loadingLoaders = false
+                res.onSuccess { list ->
+                    loaderVersions = list
+                    selectedLoaderVersion = list.firstOrNull()
+                    if (!userEditedName) {
+                        val suffix = when (lType) {
+                            GameComponentType.FABRIC -> "Fabric"
+                            GameComponentType.FORGE -> "Forge"
+                            GameComponentType.NEO_FORGE -> "NeoForge"
+                            GameComponentType.QUILT -> "Quilt"
+                            GameComponentType.OPTIFINE -> "OptiFine"
+                            else -> lType.patchId
+                        }
+                        customInstanceName = "${target.id}-$suffix"
+                    }
+                }.onFailure { err ->
+                    loaderVersions = emptyList()
+                    loaderError = err.message ?: "Không tải được danh sách phiên bản"
+                }
+            }
+        }
+
+        val loaderChoices = listOf(
+            null to "Vanilla (Gốc)",
+            GameComponentType.FABRIC to "Fabric",
+            GameComponentType.FORGE to "Forge",
+            GameComponentType.NEO_FORGE to "NeoForge",
+            GameComponentType.QUILT to "Quilt",
+            GameComponentType.OPTIFINE to "OptiFine"
+        )
+
         AlertDialog(
             onDismissRequest = { installTarget = null },
             title = { Text("Cài đặt Minecraft ${target.id}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Tải và cài trực tiếp qua nhân FCL (nguồn tải được cấu hình trong phần Nguồn tải).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = customInstanceName,
-                        onValueChange = { customInstanceName = it },
+                        onValueChange = {
+                            userEditedName = true
+                            customInstanceName = it
+                        },
                         label = { Text("Tên phiên bản") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Text("Chọn Mod Loader / Phiên bản:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        loaderChoices.forEach { (type, label) ->
+                            FilterChip(
+                                selected = selectedLoaderType == type,
+                                onClick = { selectedLoaderType = type },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    if (selectedLoaderType != null) {
+                        when {
+                            loadingLoaders -> Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text("Đang tải danh sách phiên bản...", style = MaterialTheme.typography.bodySmall)
+                            }
+                            loaderError != null -> Text(
+                                loaderError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            loaderVersions.isEmpty() -> Text(
+                                "Chưa có bản dựng hỗ trợ cho Minecraft ${target.id}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            else -> {
+                                Text(
+                                    "Phiên bản ${loaderChoices.firstOrNull { it.first == selectedLoaderType }?.second.orEmpty()} (${loaderVersions.size}):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 160.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    loaderVersions.take(30).forEachIndexed { idx, lv ->
+                                        val isPicked = selectedLoaderVersion == lv
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { selectedLoaderVersion = lv },
+                                            color = if (isPicked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                            else MaterialTheme.colorScheme.surfaceContainerLow
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                RadioButton(
+                                                    selected = isPicked,
+                                                    onClick = { selectedLoaderVersion = lv }
+                                                )
+                                                Text(
+                                                    text = if (idx == 0) "${lv.selfVersion} (Mới nhất)" else lv.selfVersion,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Normal
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val name = customInstanceName
-                    installTarget = null
-                    repository.installGameVersion(context, name, target.id) { _, _ -> }
-                }) { Text("Cài đặt") }
+                val canInstall = selectedLoaderType == null || selectedLoaderVersion != null
+                Button(
+                    enabled = canInstall,
+                    onClick = {
+                        val name = customInstanceName
+                        val loaders = listOfNotNull(selectedLoaderVersion)
+                        installTarget = null
+                        repository.installGameVersion(context, name, target.id, loaders) { _, _ -> }
+                    }
+                ) { Text("Cài đặt") }
             },
             dismissButton = {
                 TextButton(onClick = { installTarget = null }) { Text("Hủy") }
