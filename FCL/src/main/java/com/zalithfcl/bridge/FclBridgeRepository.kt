@@ -1202,11 +1202,25 @@ class FclBridgeRepository(private val context: Context) {
     suspend fun fetchComponentVersions(
         gameVersion: String,
         componentType: GameComponentType
-    ): Result<List<ComponentRemoteVersion>> = withContext(Dispatchers.IO) {
+    ): Result<List<ComponentRemoteVersion>> = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
         runCatching {
             val list = currentProfile().getDependency().getVersionList(componentType)
-            list.loadAsync(gameVersion).run()
-            list.getVersions(gameVersion).sortedDescending()
+            val executor = list.loadAsync(gameVersion).whenComplete(
+                Schedulers.defaultScheduler(),
+                Task.FinalizedCallback { exception ->
+                    if (!cont.isActive) return@FinalizedCallback
+                    if (exception != null) {
+                        cont.resumeWith(Result.success(Result.failure(exception)))
+                    } else {
+                        val versions = list.getVersions(gameVersion).sortedDescending()
+                        cont.resumeWith(Result.success(Result.success(versions)))
+                    }
+                }
+            )
+            cont.invokeOnCancellation { executor.cancel() }
+            executor.start()
+        }.onFailure { err ->
+            if (cont.isActive) cont.resumeWith(Result.success(Result.failure(err)))
         }
     }
 
@@ -1256,6 +1270,14 @@ class FclBridgeRepository(private val context: Context) {
         val gameVer = repo.getGameVersion(resolved).orElse("")
         val analyzer = LibraryAnalyzer.analyze(resolved, gameVer)
 
+        val modFabricApiVer = runCatching {
+            val mgr = repo.getModManager(versionId)
+            if (mgr.mods.isEmpty()) mgr.refreshMods()
+            mgr.mods.firstOrNull {
+                it.isActive && (it.id.equals("fabric-api", ignoreCase = true) || it.id.equals("fabric", ignoreCase = true))
+            }?.version
+        }.getOrNull()
+
         val supported = listOf(
             GameComponentType.FABRIC to "Fabric" to LibraryAnalyzer.LibraryType.FABRIC,
             GameComponentType.FABRIC_API to "Fabric API" to LibraryAnalyzer.LibraryType.FABRIC_API,
@@ -1268,7 +1290,10 @@ class FclBridgeRepository(private val context: Context) {
         )
         return supported.map { (pair, libType) ->
             val (compType, label) = pair
-            val ver = analyzer.getVersion(libType).orElse(null)
+            var ver = analyzer.getVersion(libType).orElse(null)
+            if (ver == null && compType == GameComponentType.FABRIC_API) {
+                ver = modFabricApiVer
+            }
             InstalledLoaderInfo(compType, label, ver)
         }
     }

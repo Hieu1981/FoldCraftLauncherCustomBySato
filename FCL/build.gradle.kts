@@ -79,8 +79,8 @@ android {
         applicationId = "com.tungsten.fcl.moduibysato"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1355
-        versionName = "beta0.0.3"
+        versionCode = 1356
+        versionName = "beta.0.0.3.01"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {

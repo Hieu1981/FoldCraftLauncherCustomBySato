@@ -1211,10 +1211,24 @@ fun DownloadScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             else -> {
+                                var loaderSearchDraft by remember(target.id, selectedLoaderType) { mutableStateOf("") }
+                                val matchedLoaderVersions = remember(loaderVersions, loaderSearchDraft) {
+                                    if (loaderSearchDraft.isBlank()) loaderVersions.take(40)
+                                    else loaderVersions.filter { it.selfVersion.contains(loaderSearchDraft.trim(), ignoreCase = true) }.take(40)
+                                }
                                 Text(
                                     "Phiên bản ${loaderChoices.firstOrNull { it.first == selectedLoaderType }?.second.orEmpty()} (${loaderVersions.size}):",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold
+                                )
+                                OutlinedTextField(
+                                    value = loaderSearchDraft,
+                                    onValueChange = { loaderSearchDraft = it },
+                                    placeholder = { Text("Tìm phiên bản loader...") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                                 Column(
                                     modifier = Modifier
@@ -1223,7 +1237,7 @@ fun DownloadScreen(
                                         .verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    loaderVersions.take(30).forEachIndexed { idx, lv ->
+                                    matchedLoaderVersions.forEachIndexed { idx, lv ->
                                         val isPicked = selectedLoaderVersion == lv
                                         Surface(
                                             modifier = Modifier
