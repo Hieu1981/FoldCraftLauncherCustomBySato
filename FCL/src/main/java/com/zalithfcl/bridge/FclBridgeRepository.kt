@@ -1289,7 +1289,7 @@ class FclBridgeRepository(private val context: Context) {
         }
         val task = profile.getDependency()
             .installLibraryAsync(baseVersion, remoteVersion)
-            .thenComposeAsync<Void, Exception> { ver -> repo.saveAsync(ver) }
+            .thenComposeAsync<Version, Exception> { ver -> repo.saveAsync(ver) }
         val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
         val executor = task.executor()
         dialog.setTitle("Cài / Cập nhật ${remoteVersion.componentType.patchId} ${remoteVersion.selfVersion}")
@@ -1331,7 +1331,7 @@ class FclBridgeRepository(private val context: Context) {
         val resolved = baseVersion.resolvePreservingPatches(repo)
         val task = profile.getDependency()
             .removeLibraryAsync(resolved, componentType.patchId)
-            .thenComposeAsync<Void, Exception> { ver -> repo.saveAsync(ver) }
+            .thenComposeAsync<Version, Exception> { ver -> repo.saveAsync(ver) }
         val dialog = TaskDialog(activityContext, TaskCancellationAction.NORMAL)
         val executor = task.executor()
         dialog.setTitle("Đang gỡ ${componentType.patchId} khỏi $versionId")
