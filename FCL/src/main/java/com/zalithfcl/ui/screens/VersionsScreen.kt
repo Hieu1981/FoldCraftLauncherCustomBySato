@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,9 +85,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.mio.data.Renderer
 import com.mio.plugin.DriverPlugin
 import com.tungsten.fclcore.download.ComponentRemoteVersion
+import com.tungsten.fclcore.game.GameComponentType
 import com.tungsten.fclcore.game.JavaVersion
 import com.tungsten.fcllibrary.component.FCLActivity
 import com.zalithfcl.bridge.FclBridgeRepository
@@ -581,125 +585,238 @@ private fun VersionSettingsView(
                 if (q.isBlank()) loaderVers else loaderVers.filter { it.selfVersion.lowercase().contains(q) }
             }
 
-            AlertDialog(
+            val isFabricInstalled = installedLoaders.any { it.type == GameComponentType.FABRIC && it.version != null }
+            val showFabricApi = isFabricInstalled || selectedInfo.type == GameComponentType.FABRIC || selectedInfo.type == GameComponentType.FABRIC_API
+            val visibleLoaders = installedLoaders.filter { it.type != GameComponentType.FABRIC_API || showFabricApi }
+
+            Dialog(
                 onDismissRequest = { showLoaderManagerDialog = false },
-                title = { Text("Mod Loader (MC $mcVer)") },
-                text = {
-                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Chọn Mod Loader / Thành phần", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        FlowRow(
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .fillMaxHeight(0.88f),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Header
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            installedLoaders.forEach { info ->
-                                val isSelected = selectedInfo.type == info.type
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { selectedInfo = info },
-                                    label = {
-                                        Text(if (info.version != null) "${info.label} ✓" else info.label)
-                                    }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Mod Loader & Thành phần (MC $mcVer)",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    if (activeLoaders.isEmpty()) "Hiện tại: Vanilla (Chưa cài Mod Loader)"
+                                    else "Đang cài: " + activeLoaders.joinToString(" • ") { "${it.label} ${it.version}" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
+                            TextButton(onClick = { showLoaderManagerDialog = false }) { Text("Đóng") }
                         }
 
-                        if (selectedInfo.version != null) {
-                            Text(
-                                "Đang cài: ${selectedInfo.label} ${selectedInfo.version}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = loaderSearchDraft,
-                            onValueChange = { loaderSearchDraft = it },
-                            placeholder = { Text("Tìm phiên bản ${selectedInfo.label}...") },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        when {
-                            loading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Text("Đang tải danh sách ${selectedInfo.label}...")
-                            }
-                            errText != null -> Text(errText.orEmpty(), color = MaterialTheme.colorScheme.error)
-                            loaderVers.isEmpty() -> Text("Không có bản dựng ${selectedInfo.label} nào hỗ trợ Minecraft $mcVer.")
-                            filteredLoaderVers.isEmpty() -> Text("Không tìm thấy phiên bản khớp với \"$loaderSearchDraft\".", style = MaterialTheme.typography.bodySmall)
-                            else -> Column(
+                        // 2-column body: Left = Versions list + search, Right = Mod Loader options + actions
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            // LEFT COLUMN: Search + Version list
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 220.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .weight(1.3f)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                val latestVersion = loaderVers.firstOrNull()?.selfVersion
-                                filteredLoaderVers.take(40).forEach { cv ->
-                                    val selected = pickedVer == cv
-                                    val tags = buildList {
-                                        if (cv.selfVersion == latestVersion) add("Mới nhất")
-                                        if (cv.selfVersion == selectedInfo.version) add("Đang dùng")
-                                    }.joinToString(" • ")
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable { pickedVer = cv },
-                                        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                        else MaterialTheme.colorScheme.surfaceContainerLow
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                OutlinedTextField(
+                                    value = loaderSearchDraft,
+                                    onValueChange = { loaderSearchDraft = it },
+                                    placeholder = { Text("Tìm phiên bản ${selectedInfo.label}...") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                                ) {
+                                    when {
+                                        loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                                Text("Đang tải danh sách ${selectedInfo.label}...")
+                                            }
+                                        }
+                                        errText != null -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                                            Text(errText.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                        }
+                                        loaderVers.isEmpty() -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                                            Text("Không có bản dựng ${selectedInfo.label} nào hỗ trợ Minecraft $mcVer.")
+                                        }
+                                        filteredLoaderVers.isEmpty() -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                                            Text("Không tìm thấy phiên bản khớp với \"$loaderSearchDraft\".", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        else -> LazyColumn(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            RadioButton(selected = selected, onClick = { pickedVer = cv })
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(cv.selfVersion, style = MaterialTheme.typography.bodySmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                                                if (tags.isNotBlank()) {
-                                                    Text(tags, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            val latestVersion = loaderVers.firstOrNull()?.selfVersion
+                                            items(filteredLoaderVers, key = { it.selfVersion }) { cv ->
+                                                val selected = pickedVer == cv
+                                                val tags = buildList {
+                                                    if (cv.selfVersion == latestVersion) add("Mới nhất")
+                                                    if (cv.selfVersion == selectedInfo.version) add("Đang dùng")
+                                                }.joinToString(" • ")
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .clickable { pickedVer = cv },
+                                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                    else MaterialTheme.colorScheme.surfaceContainer
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        RadioButton(selected = selected, onClick = { pickedVer = cv })
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                cv.selfVersion,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                                            )
+                                                            if (tags.isNotBlank()) {
+                                                                Text(tags, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
-                },
-                confirmButton = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (selectedInfo.version != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    val typeToRemove = selectedInfo.type
-                                    showLoaderManagerDialog = false
-                                    repository.removeLoader(loaderCtx, versionId, typeToRemove) {
-                                        installedLoaders = repository.getInstalledLoaders(versionId)
+
+                            // RIGHT COLUMN: Mod Loader selector + installed status + action buttons
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.95f)
+                                    .fillMaxHeight(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    "Chọn Mod Loader",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    visibleLoaders.forEach { info ->
+                                        val isSelected = selectedInfo.type == info.type
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .clickable { selectedInfo = info },
+                                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceContainerLow
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        info.label,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                    Text(
+                                                        if (info.version != null) "Đang cài: ${info.version}" else "Chưa cài đặt",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (info.version != null) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                if (info.version != null) {
+                                                    Icon(
+                                                        Icons.Rounded.CheckCircle,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                            ) { Text("Gỡ", color = MaterialTheme.colorScheme.error) }
-                        }
-                        Button(
-                            enabled = pickedVer != null,
-                            onClick = {
-                                val chosen = pickedVer ?: return@Button
-                                showLoaderManagerDialog = false
-                                repository.installOrUpdateLoader(loaderCtx, versionId, chosen) {
-                                    installedLoaders = repository.getInstalledLoaders(versionId)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (selectedInfo.version != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val typeToRemove = selectedInfo.type
+                                                showLoaderManagerDialog = false
+                                                repository.removeLoader(loaderCtx, versionId, typeToRemove) {
+                                                    installedLoaders = repository.getInstalledLoaders(versionId)
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) { Text("Gỡ", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                    Button(
+                                        enabled = pickedVer != null,
+                                        onClick = {
+                                            val chosen = pickedVer ?: return@Button
+                                            showLoaderManagerDialog = false
+                                            repository.installOrUpdateLoader(loaderCtx, versionId, chosen) {
+                                                installedLoaders = repository.getInstalledLoaders(versionId)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1.4f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) { Text(if (selectedInfo.version != null) "Cập nhật" else "Cài đặt") }
                                 }
                             }
-                        ) { Text(if (selectedInfo.version != null) "Cập nhật" else "Cài đặt") }
+                        }
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showLoaderManagerDialog = false }) { Text("Đóng") }
                 }
-            )
+            }
         }
 
         if (!usesGlobal) {
