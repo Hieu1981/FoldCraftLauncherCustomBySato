@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
@@ -116,7 +117,8 @@ fun HomeScreen(
     onOpenControllerEditor: () -> Unit,
     isRendererConfigurable: (Renderer) -> Boolean = { false },
     onConfigureRenderer: (Renderer) -> Unit = {},
-    onOpenRendererAdvanced: () -> Unit = {}
+    onOpenRendererAdvanced: () -> Unit = {},
+    onLaunchHorizon: () -> Unit = {}
 ) {
     var showRendererDialog by remember { mutableStateOf(false) }
 
@@ -135,7 +137,8 @@ fun HomeScreen(
             onOpenDownload = onOpenDownload,
             onOpenMultiplayer = onOpenMultiplayer,
             onOpenControllerEditor = onOpenControllerEditor,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            onLaunchHorizon = onLaunchHorizon
         )
     }
 
@@ -496,7 +499,8 @@ private fun HomeGridContent(
     onOpenDownload: () -> Unit,
     onOpenMultiplayer: () -> Unit,
     onOpenControllerEditor: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onLaunchHorizon: () -> Unit = {}
 ) {
     val pinnedVersions = versions.take(4)
 
@@ -681,6 +685,7 @@ private fun HomeGridContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             QuickTile("Tải Game / Mod", "FCL & Modrinth", Icons.Rounded.Download, onOpenDownload, Modifier.weight(1f).fillMaxHeight())
+            QuickTile("Horizon Rust", "MC 26.3 Native", Icons.Rounded.Bolt, onLaunchHorizon, Modifier.weight(1f).fillMaxHeight())
             QuickTile("Chơi chung", "Terracotta", Icons.Rounded.Groups, onOpenMultiplayer, Modifier.weight(1f).fillMaxHeight())
             QuickTile("Nút bấm ảo", "Layout FCL", Icons.Rounded.Gamepad, onOpenControllerEditor, Modifier.weight(1f).fillMaxHeight())
             QuickTile("FCL Settings", "Cài đặt sâu", Icons.Rounded.Tune, onOpenSettings, Modifier.weight(1f).fillMaxHeight())

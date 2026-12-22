@@ -36,3 +36,8 @@ AGENTS.md
 .kotlin/
 .zcodeignore
 /.dsh
+
+# Horizon Rust engine binaries fetched in CI
+FCL/src/main/jniLibs/arm64-v8a/libhorizon*.so
+FCL/src/main/assets/horizon.zip
+FCL/src/main/assets/jre-25.zip

@@ -357,7 +357,8 @@ fun ZalithMainScreen(
                             onOpenControllerEditor = { repository.openControllerEditor(context) },
                             isRendererConfigurable = { repository.hasRendererConfig(it) },
                             onConfigureRenderer = { repository.openRendererConfigDialog(context, it) },
-                            onOpenRendererAdvanced = { repository.openRendererAdvancedDialog(context) }
+                            onOpenRendererAdvanced = { repository.openRendererAdvancedDialog(context) },
+                            onLaunchHorizon = { repository.launchHorizon(context) }
                             )
                         }
 

@@ -2047,6 +2047,65 @@ class FclBridgeRepository(private val context: Context) {
         _announcement.value = null
     }
 
+    fun launchHorizon(activityContext: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            toast("Horizon (Rust) yêu cầu Android 10 trở lên.")
+            return
+        }
+        val hasVulkan = activityContext.packageManager.hasSystemFeature(
+            android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION
+        )
+        if (!hasVulkan) {
+            toast("Thiết bị không hỗ trợ Vulkan nên không thể chạy Horizon (Rust).")
+            return
+        }
+        val nativeDir = activityContext.applicationInfo.nativeLibraryDir
+        val horizonLib = File(nativeDir, "libhorizon.so")
+        if (!horizonLib.exists()) {
+            toast("Bản dựng này chưa nhúng thư viện Horizon (libhorizon.so).")
+            return
+        }
+
+        // Sync FCL's 26.3 installation into Horizon's shared/minecraft if present and not yet copied
+        val extDir = activityContext.getExternalFilesDir(null)
+        val horizonMcDir = extDir?.let { File(it, "minecraft") }
+        val repo = currentProfile().repository
+        val fcl263 = repo.versions.firstOrNull {
+            repo.getGameVersion(it).orElse("") == "26.3" || it.id == "26.3"
+        }
+        if (horizonMcDir != null && fcl263 != null && !File(horizonMcDir, "versions/26.3/26.3.json").exists()) {
+            toast("Đang đồng bộ tài nguyên Minecraft 26.3 từ FCL sang Horizon...")
+            Thread {
+                runCatching {
+                    val fclBase = repo.baseDirectory.toFile()
+                    val srcVer = repo.getVersionDirectory(fcl263.id)
+                    val dstVer = File(horizonMcDir, "versions/26.3")
+                    dstVer.mkdirs()
+                    File(srcVer, "${fcl263.id}.json").takeIf { it.exists() }
+                        ?.copyTo(File(dstVer, "26.3.json"), overwrite = true)
+                    File(srcVer, "${fcl263.id}.jar").takeIf { it.exists() }
+                        ?.copyTo(File(dstVer, "26.3.jar"), overwrite = true)
+                    val srcLibs = File(fclBase, "libraries")
+                    val dstLibs = File(horizonMcDir, "libraries")
+                    if (srcLibs.exists() && !dstLibs.exists()) srcLibs.copyRecursively(dstLibs, overwrite = false)
+                    val srcAssets = File(fclBase, "assets")
+                    val dstAssets = File(horizonMcDir, "assets")
+                    if (srcAssets.exists() && !dstAssets.exists()) srcAssets.copyRecursively(dstAssets, overwrite = false)
+                }
+                val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activityContext.startActivity(intent)
+            }.start()
+            return
+        }
+
+        val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activityContext.startActivity(intent)
+    }
+
     private fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }

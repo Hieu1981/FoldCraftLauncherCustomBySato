@@ -38,6 +38,17 @@ jobs:
           java-version: 17
           cache: "gradle"
 
+      - name: Fetch Horizon Rust engine (arm64-v8a)
+        if: matrix.arch == 'arm64'
+        run: |
+          mkdir -p FCL/src/main/jniLibs/arm64-v8a FCL/src/main/assets /tmp/horizon_extract
+          curl -fsSL -o /tmp/horizon.apk "https://github.com/MocLG/horizon-android/releases/download/android-179638696/horizon-0.2.0-android-arm64.apk"
+          unzip -q -o /tmp/horizon.apk "lib/arm64-v8a/libhorizon*.so" "assets/horizon.zip" "assets/jre-25.zip" -d /tmp/horizon_extract
+          cp /tmp/horizon_extract/lib/arm64-v8a/libhorizon*.so FCL/src/main/jniLibs/arm64-v8a/
+          cp /tmp/horizon_extract/assets/horizon.zip FCL/src/main/assets/
+          cp /tmp/horizon_extract/assets/jre-25.zip FCL/src/main/assets/
+          rm -rf /tmp/horizon.apk /tmp/horizon_extract
+
       - name: Build debug apk (Zalith2 UI + FCL Core)
         run: |
           chmod +x gradlew
