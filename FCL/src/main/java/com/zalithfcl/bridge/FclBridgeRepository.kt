@@ -2047,6 +2047,36 @@ class FclBridgeRepository(private val context: Context) {
         _announcement.value = null
     }
 
+    fun dumpAndReadHorizonCrashLog(): String? {
+        val sb = StringBuilder()
+        val lastCrash = File(context.filesDir, "launcher/last-crash.txt")
+        val latestLog = File(context.filesDir, "game/logs/latest.log")
+        val crashDir = File(context.filesDir, "game/crash-reports")
+        if (lastCrash.exists()) {
+            sb.appendLine("=== last-crash.txt ===")
+            sb.appendLine(runCatching { lastCrash.readText() }.getOrDefault(""))
+        }
+        val newestCrash = crashDir.listFiles()?.maxByOrNull { it.lastModified() }
+        if (newestCrash != null && newestCrash.isFile) {
+            sb.appendLine("=== ${newestCrash.name} ===")
+            sb.appendLine(runCatching { newestCrash.readText().take(4000) }.getOrDefault(""))
+        }
+        if (latestLog.exists()) {
+            sb.appendLine("=== game/logs/latest.log (tail) ===")
+            val lines = runCatching { latestLog.readLines() }.getOrDefault(emptyList())
+            sb.appendLine(lines.takeLast(80).joinToString("\n"))
+        }
+        val text = sb.toString().trim()
+        if (text.isNotEmpty()) {
+            runCatching {
+                val outDir = File("/storage/emulated/0/FCL/log")
+                outDir.mkdirs()
+                File(outDir, "horizon-latest.log").writeText(text)
+            }
+        }
+        return text.takeIf { lastCrash.exists() || newestCrash != null }
+    }
+
     fun getHorizonGraphicsBackend(): String {
         return context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
             .getString("horizon_graphics_backend", "vulkan") ?: "vulkan"
@@ -2061,6 +2091,7 @@ class FclBridgeRepository(private val context: Context) {
     }
 
     fun launchHorizon(activityContext: Context, backendOverride: String? = null) {
+        dumpAndReadHorizonCrashLog()
         if (android.os.Build.VERSION.SDK_INT < 29) {
             toast("Horizon (Rust) yêu cầu Android 10 trở lên.")
             return

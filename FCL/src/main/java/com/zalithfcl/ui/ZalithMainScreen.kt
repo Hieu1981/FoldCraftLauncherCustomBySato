@@ -162,14 +162,51 @@ fun ZalithMainScreen(
     val hiddenTaskDialogs by BackgroundTaskDialogs.hidden.collectAsStateWithLifecycle()
     val announcement by repository.announcement.collectAsStateWithLifecycle()
     var startupUpdatePrompt by remember { mutableStateOf<com.zalithfcl.bridge.UpdateCheckResult?>(null) }
+    var horizonCrashText by remember { mutableStateOf<String?>(null) }
     val totalTaskCount = downloadTasks.size + hiddenTaskDialogs.size
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                repository.dumpAndReadHorizonCrashLog()?.let { horizonCrashText = it }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        horizonCrashText = repository.dumpAndReadHorizonCrashLog()
         repository.checkRemoteAnnouncement()
         repository.checkUpdateChannel(com.zalithfcl.bridge.UpdateChannel.CUSTOM_MOD)
             .onSuccess { res ->
                 if (res != null) startupUpdatePrompt = res
             }
+    }
+
+    horizonCrashText?.let { crash ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { horizonCrashText = null },
+            title = { androidx.compose.material3.Text("Horizon Crash Log") },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.foundation.Modifier
+                        .androidx.compose.foundation.layout.heightIn(max = 260.dp)
+                        .androidx.compose.foundation.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                ) {
+                    androidx.compose.material3.Text(
+                        text = crash.take(3500),
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { horizonCrashText = null }) {
+                    androidx.compose.material3.Text("Đóng")
+                }
+            }
+        )
     }
 
     val rendererLabel = remember(renderers, settings.rendererId) {
