@@ -2052,19 +2052,41 @@ class FclBridgeRepository(private val context: Context) {
         val lastCrash = File(context.filesDir, "launcher/last-crash.txt")
         val latestLog = File(context.filesDir, "game/logs/latest.log")
         val crashDir = File(context.filesDir, "game/crash-reports")
+        var hasNewCrash = false
         if (lastCrash.exists()) {
+            hasNewCrash = true
             sb.appendLine("=== last-crash.txt ===")
             sb.appendLine(runCatching { lastCrash.readText() }.getOrDefault(""))
+            runCatching { lastCrash.delete() }
         }
         val newestCrash = crashDir.listFiles()?.maxByOrNull { it.lastModified() }
         if (newestCrash != null && newestCrash.isFile) {
+            hasNewCrash = true
             sb.appendLine("=== ${newestCrash.name} ===")
             sb.appendLine(runCatching { newestCrash.readText().take(4000) }.getOrDefault(""))
+            runCatching { crashDir.listFiles()?.forEach { it.delete() } }
         }
         if (latestLog.exists()) {
             sb.appendLine("=== game/logs/latest.log (tail) ===")
             val lines = runCatching { latestLog.readLines() }.getOrDefault(emptyList())
             sb.appendLine(lines.takeLast(80).joinToString("\n"))
+        }
+        val logcatText = runCatching {
+            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "300"))
+            val all = proc.inputStream.bufferedReader().readLines()
+            all.filter {
+                it.contains("Horizon", ignoreCase = true) ||
+                    it.contains("libc", ignoreCase = true) ||
+                    it.contains("FATAL", ignoreCase = true) ||
+                    it.contains("DEBUG", ignoreCase = true) ||
+                    it.contains("panic", ignoreCase = true) ||
+                    it.contains("oboe", ignoreCase = true) ||
+                    it.contains("wgpu", ignoreCase = true)
+            }.takeLast(80).joinToString("\n")
+        }.getOrDefault("")
+        if (logcatText.isNotBlank()) {
+            sb.appendLine("=== logcat ===")
+            sb.appendLine(logcatText)
         }
         val text = sb.toString().trim()
         if (text.isNotEmpty()) {
@@ -2074,7 +2096,7 @@ class FclBridgeRepository(private val context: Context) {
                 File(outDir, "horizon-latest.log").writeText(text)
             }
         }
-        return text.takeIf { lastCrash.exists() || newestCrash != null }
+        return text.takeIf { hasNewCrash }
     }
 
     fun getHorizonGraphicsBackend(): String {
