@@ -1590,6 +1590,9 @@ class FclBridgeRepository(private val context: Context) {
         val cleanRemote = remoteTag.trim().lowercase().removePrefix("v")
         val cleanCurrent = currentTag.trim().lowercase().removePrefix("v")
         if (cleanRemote == cleanCurrent) return false
+        val compactRemote = cleanRemote.replace(Regex("[._\\-\\s]"), "")
+        val compactCurrent = cleanCurrent.replace(Regex("[._\\-\\s]"), "")
+        if (compactRemote == compactCurrent) return false
         val rNums = Regex("\\d+").findAll(cleanRemote).mapNotNull { it.value.toIntOrNull() }.toList()
         val cNums = Regex("\\d+").findAll(cleanCurrent).mapNotNull { it.value.toIntOrNull() }.toList()
         if (rNums.isNotEmpty() && cNums.isNotEmpty()) {
