@@ -1212,7 +1212,7 @@ class FclBridgeRepository(private val context: Context) {
                     if (exception != null) {
                         cont.resumeWith(Result.success(Result.failure(exception)))
                     } else {
-                        val versions = list.getVersions(gameVersion).sortedDescending()
+                        val versions = list.getVersions(gameVersion).sorted()
                         cont.resumeWith(Result.success(Result.success(versions)))
                     }
                 }
