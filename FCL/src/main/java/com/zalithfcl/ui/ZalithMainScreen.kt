@@ -190,10 +190,10 @@ fun ZalithMainScreen(
             onDismissRequest = { horizonCrashText = null },
             title = { androidx.compose.material3.Text("Horizon Crash Log") },
             text = {
-                androidx.compose.foundation.layout.Column(
-                    modifier = androidx.compose.foundation.Modifier
-                        .androidx.compose.foundation.layout.heightIn(max = 260.dp)
-                        .androidx.compose.foundation.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState())
                 ) {
                     androidx.compose.material3.Text(
                         text = crash.take(3500),
