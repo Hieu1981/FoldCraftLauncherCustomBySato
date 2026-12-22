@@ -2087,31 +2087,39 @@ class FclBridgeRepository(private val context: Context) {
             File(launcherDir, "fcl_horizon_backend.txt").writeText(if (backend == "gl") "gl" else "vulkan")
         }
 
-        // Sync FCL's 26.3 installation into Horizon's shared/minecraft if present and not yet copied
+        // Sync FCL's 26.3 installation into Horizon's shared/minecraft if not yet prepared
         val extDir = activityContext.getExternalFilesDir(null)
         val horizonMcDir = extDir?.let { File(it, "minecraft") }
+        val preparedMarker = File(activityContext.filesDir, "horizon/.local/prepared-by-app")
         val repo = currentProfile().repository
         val fcl263 = repo.versions.firstOrNull {
             repo.getGameVersion(it).orElse("") == "26.3" || it.id == "26.3"
         }
-        if (horizonMcDir != null && fcl263 != null && !File(horizonMcDir, "versions/26.3/26.3.json").exists()) {
-            toast("Đang đồng bộ tài nguyên Minecraft 26.3 từ FCL sang Horizon...")
+        if (horizonMcDir != null && !preparedMarker.exists()) {
+            toast("Đang chuẩn bị tài nguyên Minecraft 26.3 cho Horizon...")
             Thread {
                 runCatching {
-                    val fclBase = repo.baseDirectory
-                    val srcVer = repo.getVersionRoot(fcl263.id)
                     val dstVer = File(horizonMcDir, "versions/26.3")
                     dstVer.mkdirs()
-                    File(srcVer, "${fcl263.id}.json").takeIf { it.exists() }
-                        ?.copyTo(File(dstVer, "26.3.json"), overwrite = true)
-                    File(srcVer, "${fcl263.id}.jar").takeIf { it.exists() }
-                        ?.copyTo(File(dstVer, "26.3.jar"), overwrite = true)
-                    val srcLibs = File(fclBase, "libraries")
-                    val dstLibs = File(horizonMcDir, "libraries")
-                    if (srcLibs.exists() && !dstLibs.exists()) srcLibs.copyRecursively(dstLibs, overwrite = false)
-                    val srcAssets = File(fclBase, "assets")
-                    val dstAssets = File(horizonMcDir, "assets")
-                    if (srcAssets.exists() && !dstAssets.exists()) srcAssets.copyRecursively(dstAssets, overwrite = false)
+                    if (fcl263 != null) {
+                        val fclBase = repo.baseDirectory
+                        val srcVer = repo.getVersionRoot(fcl263.id)
+                        File(srcVer, "${fcl263.id}.jar").takeIf { it.exists() }
+                            ?.copyTo(File(dstVer, "26.3.jar"), overwrite = true)
+                        val srcLibs = File(fclBase, "libraries")
+                        val dstLibs = File(horizonMcDir, "libraries")
+                        if (srcLibs.exists() && !dstLibs.exists()) srcLibs.copyRecursively(dstLibs, overwrite = false)
+                        val srcAssets = File(fclBase, "assets")
+                        val dstAssets = File(horizonMcDir, "assets")
+                        if (srcAssets.exists() && !dstAssets.exists()) srcAssets.copyRecursively(dstAssets, overwrite = false)
+                    }
+                    // FCL rewrites version json, so fetch Mojang's exact 26.3.json expected by Horizon
+                    val mojangJsonUrl = "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json"
+                    val jsonBytes = java.net.URL(mojangJsonUrl).openStream().use { it.readBytes() }
+                    File(dstVer, "26.3.json").writeBytes(jsonBytes)
+                    val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/26.3/manifest.json")
+                    manifestDst.parentFile?.mkdirs()
+                    manifestDst.writeBytes(jsonBytes)
                 }
                 val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
