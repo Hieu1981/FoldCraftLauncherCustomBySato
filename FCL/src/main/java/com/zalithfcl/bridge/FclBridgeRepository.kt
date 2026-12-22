@@ -2077,8 +2077,8 @@ class FclBridgeRepository(private val context: Context) {
             toast("Đang đồng bộ tài nguyên Minecraft 26.3 từ FCL sang Horizon...")
             Thread {
                 runCatching {
-                    val fclBase = repo.baseDirectory.toFile()
-                    val srcVer = repo.getVersionDirectory(fcl263.id)
+                    val fclBase = repo.baseDirectory
+                    val srcVer = repo.getVersionRoot(fcl263.id)
                     val dstVer = File(horizonMcDir, "versions/26.3")
                     dstVer.mkdirs()
                     File(srcVer, "${fcl263.id}.json").takeIf { it.exists() }
