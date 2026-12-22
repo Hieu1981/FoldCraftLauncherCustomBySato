@@ -2120,6 +2120,59 @@ class FclBridgeRepository(private val context: Context) {
                     val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/26.3/manifest.json")
                     manifestDst.parentFile?.mkdirs()
                     manifestDst.writeBytes(jsonBytes)
+
+                    // Ensure all libraries required by 26.3.json (including *-natives-linux.jar) exist
+                    val dstLibs = File(horizonMcDir, "libraries")
+                    dstLibs.mkdirs()
+                    val manifestObj = org.json.JSONObject(String(jsonBytes, Charsets.UTF_8))
+                    val libsArr = manifestObj.optJSONArray("libraries")
+                    if (libsArr != null) {
+                        for (i in 0 until libsArr.length()) {
+                            val lib = libsArr.optJSONObject(i) ?: continue
+                            val rules = lib.optJSONArray("rules")
+                            if (rules != null) {
+                                var allowed = false
+                                for (r in 0 until rules.length()) {
+                                    val rule = rules.optJSONObject(r) ?: continue
+                                    val action = rule.optString("action")
+                                    val osName = rule.optJSONObject("os")?.optString("name").orEmpty()
+                                    if (osName.isEmpty() || osName == "linux") {
+                                        allowed = (action == "allow")
+                                    }
+                                }
+                                if (!allowed) continue
+                            }
+                            val downloads = lib.optJSONObject("downloads") ?: continue
+                            val artifact = downloads.optJSONObject("artifact")
+                            if (artifact != null) {
+                                val path = artifact.optString("path")
+                                val url = artifact.optString("url")
+                                if (path.isNotBlank() && url.isNotBlank()) {
+                                    val out = File(dstLibs, path)
+                                    if (!out.exists()) {
+                                        out.parentFile?.mkdirs()
+                                        runCatching {
+                                            java.net.URL(url).openStream().use { it.copyTo(out.outputStream()) }
+                                        }
+                                    }
+                                }
+                            }
+                            val linuxNative = downloads.optJSONObject("classifiers")?.optJSONObject("natives-linux")
+                            if (linuxNative != null) {
+                                val path = linuxNative.optString("path")
+                                val url = linuxNative.optString("url")
+                                if (path.isNotBlank() && url.isNotBlank()) {
+                                    val out = File(dstLibs, path)
+                                    if (!out.exists()) {
+                                        out.parentFile?.mkdirs()
+                                        runCatching {
+                                            java.net.URL(url).openStream().use { it.copyTo(out.outputStream()) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
