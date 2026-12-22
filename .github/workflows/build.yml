@@ -38,16 +38,53 @@ jobs:
           java-version: 17
           cache: "gradle"
 
-      - name: Fetch Horizon Rust engine (arm64-v8a)
+      - name: Set up Rust (aarch64-linux-android)
+        if: matrix.arch == 'arm64'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo & Horizon target
+        if: matrix.arch == 'arm64'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            /tmp/horizon-target
+          key: horizon-arm64-${{ hashFiles('.github/scripts/patch_horizon.py') }}
+          restore-keys: |
+            horizon-arm64-
+
+      - name: Build patched Horizon Rust engine & fetch assets (arm64-v8a)
         if: matrix.arch == 'arm64'
         run: |
-          mkdir -p FCL/src/main/jniLibs/arm64-v8a FCL/src/main/assets /tmp/horizon_extract
+          mkdir -p FCL/src/main/jniLibs/arm64-v8a FCL/src/main/assets /tmp/horizon_extract /tmp/horizon-target
+          git clone --depth 1 https://github.com/MocLG/horizon-android.git /tmp/horizon-src
+          python3 .github/scripts/patch_horizon.py /tmp/horizon-src
+          export CARGO_TARGET_DIR=/tmp/horizon-target
+          export HORIZON_ANDROID_PROFILE=android
+          export HORIZON_ANDROID_JOBS=4
+          export HORIZON_MSA_CLIENT_ID="5be5d759-7f2f-4790-be62-438977cdc7a5"
+          . /tmp/horizon-src/android/tools/env.sh
+          cargo build --manifest-path /tmp/horizon-src/Cargo.toml -p horizon-client --example horizon \
+            --target aarch64-linux-android --profile android -j 4 \
+            --no-default-features --features audio,android
+          STRIP_BIN="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          "$STRIP_BIN" --strip-debug -o FCL/src/main/jniLibs/arm64-v8a/libhorizon.so \
+            /tmp/horizon-target/aarch64-linux-android/android/examples/libhorizon.so
+          cargo build --manifest-path /tmp/horizon-src/android/java-launcher/Cargo.toml \
+            --release --target aarch64-linux-android -j 4
+          LAUNCHER_BIN="/tmp/horizon-target/aarch64-linux-android/release/horizon-java-launcher"
+          cp "$LAUNCHER_BIN" FCL/src/main/jniLibs/arm64-v8a/libhorizonjava.so
+          cp "$LAUNCHER_BIN" FCL/src/main/jniLibs/arm64-v8a/libhorizonjavac.so
           curl -fsSL -o /tmp/horizon.apk "https://github.com/MocLG/horizon-android/releases/download/android-179638696/horizon-0.2.0-android-arm64.apk"
-          unzip -q -o /tmp/horizon.apk "lib/arm64-v8a/libhorizon*.so" "assets/horizon.zip" "assets/jre-25.zip" -d /tmp/horizon_extract
-          cp /tmp/horizon_extract/lib/arm64-v8a/libhorizon*.so FCL/src/main/jniLibs/arm64-v8a/
+          unzip -q -o /tmp/horizon.apk "assets/horizon.zip" "assets/jre-25.zip" -d /tmp/horizon_extract
           cp /tmp/horizon_extract/assets/horizon.zip FCL/src/main/assets/
           cp /tmp/horizon_extract/assets/jre-25.zip FCL/src/main/assets/
-          rm -rf /tmp/horizon.apk /tmp/horizon_extract
+          rm -rf /tmp/horizon.apk /tmp/horizon_extract /tmp/horizon-src
 
       - name: Build debug apk (Zalith2 UI + FCL Core)
         run: |

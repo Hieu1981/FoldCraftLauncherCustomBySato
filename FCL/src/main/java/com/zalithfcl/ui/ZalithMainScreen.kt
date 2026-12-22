@@ -328,6 +328,7 @@ fun ZalithMainScreen(
                                     "Chưa chọn phiên bản"
                                 }
                             }
+                            var horizonBackend by remember { mutableStateOf(repository.getHorizonGraphicsBackend()) }
                             HomeScreen(
                                 dockedSide = uiPrefs.actionMenuSide,
                                 selectedProfileName = selectedProfileName,
@@ -358,7 +359,12 @@ fun ZalithMainScreen(
                             isRendererConfigurable = { repository.hasRendererConfig(it) },
                             onConfigureRenderer = { repository.openRendererConfigDialog(context, it) },
                             onOpenRendererAdvanced = { repository.openRendererAdvancedDialog(context) },
-                            onLaunchHorizon = { repository.launchHorizon(context) }
+                            horizonBackend = horizonBackend,
+                            onSetHorizonBackend = { b ->
+                                repository.setHorizonGraphicsBackend(b)
+                                horizonBackend = repository.getHorizonGraphicsBackend()
+                            },
+                            onLaunchHorizon = { repository.launchHorizon(context, horizonBackend) }
                             )
                         }
 

@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""
+Patches MocLG/horizon-android so that:
+1. FCL's chosen graphics backend (vulkan / gl) is applied via WGPU_BACKEND.
+2. The Horizon launcher UI is bypassed: if resources are not yet prepared,
+   install::install runs automatically; once ready, the game starts immediately.
+3. Offline players (without a Horizon MS session) still launch cleanly with
+   --resources only.
+"""
+import pathlib
+import sys
+
+def patch_mod_rs(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-client/src/android/mod.rs"
+    src = p.read_text(encoding="utf-8")
+    target = '    unsafe { std::env::set_var("HORIZON_HOME", &paths.home) };'
+    replacement = (
+        '    unsafe { std::env::set_var("HORIZON_HOME", &paths.home) };\n'
+        '    let backend_file = paths.data.join("fcl_horizon_backend.txt");\n'
+        '    if let Ok(b) = std::fs::read_to_string(&backend_file) {\n'
+        '        let b = b.trim().to_ascii_lowercase();\n'
+        '        if b == "vulkan" || b == "gl" || b == "gles" {\n'
+        '            unsafe { std::env::set_var("WGPU_BACKEND", if b == "gles" { "gl" } else { &b }) };\n'
+        '        }\n'
+        '    }'
+    )
+    assert target in src, "target not found in mod.rs"
+    p.write_text(src.replace(target, replacement, 1), encoding="utf-8")
+
+
+def patch_install_rs(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-client/src/android/install.rs"
+    src = p.read_text(encoding="utf-8")
+    old_block = """    if account::client_id().is_some() {
+        let session = account::session_for_game(&paths.home).map_err(|refused| {
+            format!("{refused} Sign in with your Microsoft account in the launcher.")
+        })?;
+        if let Some(file) = session.file {
+            args.push("--session-file".into());
+            args.push(file.display().to_string());
+        }
+    }"""
+    new_block = """    if account::client_id().is_some() {
+        if let Ok(session) = account::session_for_game(&paths.home) {
+            if let Some(file) = session.file {
+                args.push("--session-file".into());
+                args.push(file.display().to_string());
+            }
+        }
+    }"""
+    assert old_block in src, "old_block not found in install.rs"
+    p.write_text(src.replace(old_block, new_block, 1), encoding="utf-8")
+
+
+def patch_launcher_rs(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-client/src/android/launcher.rs"
+    src = p.read_text(encoding="utf-8")
+
+    old_unpack = """        // The app's own files first, so the version folder is there to read.
+        launcher.run("Unpacking", |app, paths, log| {
+            install::unpack_app(app, paths, log)
+        });
+        launcher"""
+    new_unpack = """        // Auto-prepare when needed, then skip straight into the game.
+        if !launcher.paths.prepared() {
+            launcher.run("Preparing", |app, paths, log| {
+                install::install(app, paths, log)
+            });
+        } else {
+            match install::game_args(&launcher.paths) {
+                Ok(args) => launcher.play = Some(args),
+                Err(e) => launcher.error = Some(e),
+            }
+        }
+        launcher"""
+    assert old_unpack in src, "old_unpack not found in launcher.rs"
+    src = src.replace(old_unpack, new_unpack, 1)
+
+    old_wait = """    pub fn about_to_wait(&mut self) {"""
+    new_wait = """    pub fn about_to_wait(&mut self) {
+        if self.play.is_none() && self.error.is_none() && !self.busy() && self.paths.prepared() {
+            match install::game_args(&self.paths) {
+                Ok(args) => self.play = Some(args),
+                Err(e) => self.error = Some(e),
+            }
+        }"""
+    assert old_wait in src, "about_to_wait not found in launcher.rs"
+    src = src.replace(old_wait, new_wait, 1)
+
+    p.write_text(src, encoding="utf-8")
+
+
+def main() -> None:
+    root = pathlib.Path(sys.argv[1]).resolve()
+    patch_mod_rs(root)
+    patch_install_rs(root)
+    patch_launcher_rs(root)
+    print("Successfully patched Horizon Android for direct FCL launch!")
+
+
+if __name__ == "__main__":
+    main()

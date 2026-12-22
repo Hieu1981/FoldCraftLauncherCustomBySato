@@ -2047,23 +2047,44 @@ class FclBridgeRepository(private val context: Context) {
         _announcement.value = null
     }
 
-    fun launchHorizon(activityContext: Context) {
+    fun getHorizonGraphicsBackend(): String {
+        return context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .getString("horizon_graphics_backend", "vulkan") ?: "vulkan"
+    }
+
+    fun setHorizonGraphicsBackend(backend: String) {
+        val normalized = if (backend.lowercase() == "gl" || backend.lowercase() == "opengl") "gl" else "vulkan"
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit()
+            .putString("horizon_graphics_backend", normalized)
+            .apply()
+    }
+
+    fun launchHorizon(activityContext: Context, backendOverride: String? = null) {
         if (android.os.Build.VERSION.SDK_INT < 29) {
             toast("Horizon (Rust) yêu cầu Android 10 trở lên.")
             return
         }
-        val hasVulkan = activityContext.packageManager.hasSystemFeature(
-            android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION
-        )
-        if (!hasVulkan) {
-            toast("Thiết bị không hỗ trợ Vulkan nên không thể chạy Horizon (Rust).")
-            return
+        val backend = (backendOverride ?: getHorizonGraphicsBackend()).lowercase()
+        if (backend == "vulkan") {
+            val hasVulkan = activityContext.packageManager.hasSystemFeature(
+                android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION
+            )
+            if (!hasVulkan) {
+                toast("Thiết bị không hỗ trợ Vulkan. Hãy chuyển sang OpenGL trong tùy chọn.")
+                return
+            }
         }
         val nativeDir = activityContext.applicationInfo.nativeLibraryDir
         val horizonLib = File(nativeDir, "libhorizon.so")
         if (!horizonLib.exists()) {
             toast("Bản dựng này chưa nhúng thư viện Horizon (libhorizon.so).")
             return
+        }
+        runCatching {
+            val launcherDir = File(activityContext.filesDir, "launcher")
+            launcherDir.mkdirs()
+            File(launcherDir, "fcl_horizon_backend.txt").writeText(if (backend == "gl") "gl" else "vulkan")
         }
 
         // Sync FCL's 26.3 installation into Horizon's shared/minecraft if present and not yet copied

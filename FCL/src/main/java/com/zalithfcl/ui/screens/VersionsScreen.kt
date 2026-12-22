@@ -819,6 +819,44 @@ private fun VersionSettingsView(
             }
         }
 
+        if (versionSummary?.gameVersion?.startsWith("26.") == true) {
+            var horizonBackend by remember(versionId) { mutableStateOf(repository.getHorizonGraphicsBackend()) }
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Backend đồ họa (MC 26+ / Horizon Rust)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Chọn API đồ họa khi khởi chạy nhân Horizon Rust (hỗ trợ từ Minecraft 26 trở lên)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = horizonBackend == "vulkan",
+                            onClick = {
+                                repository.setHorizonGraphicsBackend("vulkan")
+                                horizonBackend = "vulkan"
+                            },
+                            label = { Text("Vulkan") }
+                        )
+                        FilterChip(
+                            selected = horizonBackend == "gl",
+                            onClick = {
+                                repository.setHorizonGraphicsBackend("gl")
+                                horizonBackend = "gl"
+                            },
+                            label = { Text("OpenGL (GLES)") }
+                        )
+                    }
+                    Button(
+                        onClick = { repository.launchHorizon(loaderCtx, horizonBackend) },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Khởi chạy thẳng bằng Horizon (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})")
+                    }
+                }
+            }
+        }
+
         if (!usesGlobal) {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

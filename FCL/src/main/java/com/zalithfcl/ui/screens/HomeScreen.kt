@@ -118,6 +118,8 @@ fun HomeScreen(
     isRendererConfigurable: (Renderer) -> Boolean = { false },
     onConfigureRenderer: (Renderer) -> Unit = {},
     onOpenRendererAdvanced: () -> Unit = {},
+    horizonBackend: String = "vulkan",
+    onSetHorizonBackend: (String) -> Unit = {},
     onLaunchHorizon: () -> Unit = {}
 ) {
     var showRendererDialog by remember { mutableStateOf(false) }
@@ -138,6 +140,8 @@ fun HomeScreen(
             onOpenMultiplayer = onOpenMultiplayer,
             onOpenControllerEditor = onOpenControllerEditor,
             onOpenSettings = onOpenSettings,
+            horizonBackend = horizonBackend,
+            onSetHorizonBackend = onSetHorizonBackend,
             onLaunchHorizon = onLaunchHorizon
         )
     }
@@ -500,6 +504,8 @@ private fun HomeGridContent(
     onOpenMultiplayer: () -> Unit,
     onOpenControllerEditor: () -> Unit,
     onOpenSettings: () -> Unit,
+    horizonBackend: String = "vulkan",
+    onSetHorizonBackend: (String) -> Unit = {},
     onLaunchHorizon: () -> Unit = {}
 ) {
     val pinnedVersions = versions.take(4)
@@ -556,6 +562,37 @@ private fun HomeGridContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.clickable {
+                            onSetHorizonBackend(if (horizonBackend == "gl") "vulkan" else "gl")
+                        }
+                    ) {
+                        Text(
+                            text = if (horizonBackend == "gl") "OpenGL" else "Vulkan",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Button(
+                        onClick = onLaunchHorizon,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Horizon Rust", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
                 }
 
                 Row(
