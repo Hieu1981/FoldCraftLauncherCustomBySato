@@ -2140,7 +2140,7 @@ class FclBridgeRepository(private val context: Context) {
             File(launcherDir, "fcl_horizon_backend.txt").writeText(if (backend == "gl") "gl" else "vulkan")
         }
 
-        // Sync FCL's 26.3 installation into Horizon's shared/minecraft if not yet prepared
+        // Sync FCL's account & 26.3 installation into Horizon before launching
         val extDir = activityContext.getExternalFilesDir(null)
         val horizonMcDir = extDir?.let { File(it, "minecraft") }
         val preparedMarker = File(activityContext.filesDir, "horizon/.local/prepared-by-app")
@@ -2148,9 +2148,37 @@ class FclBridgeRepository(private val context: Context) {
         val fcl263 = repo.versions.firstOrNull {
             repo.getGameVersion(it).orElse("") == "26.3" || it.id == "26.3"
         }
-        if (horizonMcDir != null && !preparedMarker.exists()) {
+        val selectedAcc = Accounts.getSelectedAccount()
+        val needsPrepare = horizonMcDir != null && !preparedMarker.exists()
+        if (needsPrepare) {
             toast("Đang chuẩn bị tài nguyên Minecraft 26.3 cho Horizon...")
-            Thread {
+        }
+        Thread {
+            runCatching {
+                val launcherDir = File(activityContext.filesDir, "launcher")
+                launcherDir.mkdirs()
+                val sessionFile = File(launcherDir, "fcl_session.json")
+                val nameFile = File(launcherDir, "fcl_player_name.txt")
+                nameFile.writeText(selectedAcc?.username ?: "Player")
+                if (selectedAcc is MicrosoftAccount) {
+                    val auth = runCatching { selectedAcc.logIn() }.getOrNull()
+                    if (auth != null && !auth.accessToken.isNullOrBlank()) {
+                        val obj = org.json.JSONObject()
+                        obj.put("name", auth.username ?: selectedAcc.username)
+                        obj.put("uuid", auth.uuid?.toString() ?: selectedAcc.uuid.toString())
+                        obj.put("access_token", auth.accessToken)
+                        obj.put("user_type", "msa")
+                        sessionFile.writeText(obj.toString())
+                        sessionFile.setReadable(false, false)
+                        sessionFile.setReadable(true, true)
+                    } else {
+                        sessionFile.delete()
+                    }
+                } else {
+                    sessionFile.delete()
+                }
+            }
+            if (needsPrepare && horizonMcDir != null) {
                 runCatching {
                     val dstVer = File(horizonMcDir, "versions/26.3")
                     dstVer.mkdirs()
@@ -2166,7 +2194,6 @@ class FclBridgeRepository(private val context: Context) {
                         val dstAssets = File(horizonMcDir, "assets")
                         if (srcAssets.exists() && !dstAssets.exists()) srcAssets.copyRecursively(dstAssets, overwrite = false)
                     }
-                    // FCL rewrites version json, so fetch Mojang's exact 26.3.json expected by Horizon
                     val mojangJsonUrl = "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json"
                     val jsonBytes = java.net.URL(mojangJsonUrl).openStream().use { it.readBytes() }
                     File(dstVer, "26.3.json").writeBytes(jsonBytes)
@@ -2174,7 +2201,6 @@ class FclBridgeRepository(private val context: Context) {
                     manifestDst.parentFile?.mkdirs()
                     manifestDst.writeBytes(jsonBytes)
 
-                    // Ensure all libraries required by 26.3.json (including *-natives-linux.jar) exist
                     val dstLibs = File(horizonMcDir, "libraries")
                     dstLibs.mkdirs()
                     val manifestObj = org.json.JSONObject(String(jsonBytes, Charsets.UTF_8))
@@ -2227,18 +2253,12 @@ class FclBridgeRepository(private val context: Context) {
                         }
                     }
                 }
-                val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                activityContext.startActivity(intent)
-            }.start()
-            return
-        }
-
-        val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        activityContext.startActivity(intent)
+            }
+            val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activityContext.startActivity(intent)
+        }.start()
     }
 
     private fun toast(message: String) {

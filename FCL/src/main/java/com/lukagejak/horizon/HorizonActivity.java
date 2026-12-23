@@ -52,6 +52,48 @@ public class HorizonActivity extends NativeActivity {
     private String toSave;
     private boolean keyboardShown;
     private SensorEventListener gyroscope;
+    private android.media.AudioTrack audioTrack;
+
+    public void audioWrite(byte[] pcmBytes, int len) {
+        if (len <= 0 || pcmBytes == null) {
+            return;
+        }
+        if (audioTrack == null) {
+            int minBuf = android.media.AudioTrack.getMinBufferSize(
+                    44100,
+                    android.media.AudioFormat.CHANNEL_OUT_STEREO,
+                    android.media.AudioFormat.ENCODING_PCM_16BIT);
+            int bufSize = Math.max(minBuf, 8192);
+            audioTrack = new android.media.AudioTrack.Builder()
+                    .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_GAME)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build())
+                    .setAudioFormat(new android.media.AudioFormat.Builder()
+                            .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(44100)
+                            .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO)
+                            .build())
+                    .setBufferSizeInBytes(bufSize)
+                    .setTransferMode(android.media.AudioTrack.MODE_STREAM)
+                    .build();
+            audioTrack.play();
+        }
+        audioTrack.write(pcmBytes, 0, len, android.media.AudioTrack.WRITE_BLOCKING);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (audioTrack != null) {
+            try {
+                audioTrack.stop();
+                audioTrack.release();
+            } catch (Throwable ignored) {
+            }
+            audioTrack = null;
+        }
+        super.onDestroy();
+    }
 
     @Override
     protected void onCreate(Bundle state) {

@@ -2,11 +2,12 @@
 """
 Patches MocLG/horizon-android so that:
 1. FCL's chosen graphics backend (vulkan / gl) is applied via WGPU_BACKEND.
-2. The Horizon launcher UI is bypassed: if resources are not yet prepared,
+2. Native POSIX signal handler + Rust panic hook write crashes to last-crash.txt.
+3. The Horizon launcher UI is bypassed: if resources are not yet prepared,
    install::install runs automatically; once the Android window is resumed
    (self.window.is_some()) and resources are prepared, the game starts immediately.
-3. Offline players (without a Horizon MS session) still launch cleanly with
-   --resources only, and MocLG upstream update checks are disabled.
+4. FCL account (Microsoft session or Offline player name) is passed via --session-file / --name.
+5. Audio on Android uses Android AudioTrack via JNI instead of Oboe/cpal.
 """
 import pathlib
 import sys
@@ -59,10 +60,102 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '        if b == "vulkan" || b == "gl" || b == "gles" {\n'
         '            unsafe { std::env::set_var("WGPU_BACKEND", if b == "gles" { "gl" } else { &b }) };\n'
         '        }\n'
-        '    }'
+        '    }\n'
+        '    horizon_client_render::audio::set_android_audio_writer(Box::new(|b| jni::audio_write(b)));'
     )
     assert target in src, "target not found in mod.rs"
     p.write_text(src.replace(target, replacement, 1), encoding="utf-8")
+
+
+def patch_jni_rs(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-client/src/android/jni.rs"
+    src = p.read_text(encoding="utf-8")
+    addition = """
+pub fn audio_write(pcm_bytes: &[u8]) {
+    if pcm_bytes.is_empty() {
+        return;
+    }
+    let context = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast()) };
+    let activity = ACTIVITY.load(std::sync::atomic::Ordering::Relaxed) as jni::sys::jobject;
+    if activity.is_null() {
+        return;
+    }
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let activity = unsafe { env.as_cast_raw::<JObject<'static>>(&activity) }?;
+        let arr = env.byte_array_from_slice(pcm_bytes)?;
+        let obj = JObject::from(arr);
+        env.call_method(
+            &*activity,
+            jni_str!("audioWrite"),
+            jni_sig!("([BI)V"),
+            &[JValue::Object(&obj), JValue::Int(pcm_bytes.len() as i32)],
+        )?;
+        Ok(())
+    });
+}
+"""
+    p.write_text(src + addition, encoding="utf-8")
+
+
+def patch_audio_rs(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-client-render/src/audio.rs"
+    src = p.read_text(encoding="utf-8")
+
+    writer_def = """
+static ANDROID_AUDIO_WRITER: Mutex<Option<Box<dyn FnMut(&[u8]) + Send>>> = Mutex::new(None);
+
+pub fn set_android_audio_writer(writer: Box<dyn FnMut(&[u8]) + Send>) {
+    if let Ok(mut guard) = ANDROID_AUDIO_WRITER.lock() {
+        *guard = Some(writer);
+    }
+}
+"""
+    target_struct = "pub struct Audio {"
+    assert target_struct in src, "target_struct not found in audio.rs"
+    src = src.replace(target_struct, writer_def + "\n" + target_struct, 1)
+
+    target_live = """        let mut engine = SoundEngine::new(registry);
+        engine.loaded = live;"""
+    replacement_live = """        let mut engine = SoundEngine::new(registry);
+        engine.loaded = live;
+        #[cfg(all(target_os = "android", not(feature = "audio")))]
+        if live {
+            let mixer_clone = mixer.clone();
+            let _ = std::thread::Builder::new().name("fcl-audio".into()).spawn(move || {
+                let mut scratch = vec![0.0f32; 2048];
+                let mut pcm = vec![0u8; 2048 * 2];
+                loop {
+                    if let Ok(mut m) = mixer_clone.lock() {
+                        mix(&mut m, &mut scratch, 2, 44100);
+                    } else {
+                        scratch.fill(0.0);
+                    }
+                    for (i, &s) in scratch.iter().enumerate() {
+                        let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
+                        let bytes = v.to_le_bytes();
+                        pcm[i * 2] = bytes[0];
+                        pcm[i * 2 + 1] = bytes[1];
+                    }
+                    let wrote = if let Ok(mut guard) = ANDROID_AUDIO_WRITER.lock() {
+                        if let Some(w) = guard.as_mut() {
+                            w(&pcm);
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    };
+                    if !wrote {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                }
+            });
+        }"""
+    assert target_live in src, "target_live not found in audio.rs"
+    src = src.replace(target_live, replacement_live, 1)
+    p.write_text(src, encoding="utf-8")
 
 
 def patch_install_rs(root: pathlib.Path) -> None:
@@ -77,7 +170,18 @@ def patch_install_rs(root: pathlib.Path) -> None:
             args.push(file.display().to_string());
         }
     }"""
-    new_block = """    if account::client_id().is_some() {
+    new_block = """    let fcl_session = paths.data.join("fcl_session.json");
+    let fcl_name = paths.data.join("fcl_player_name.txt");
+    if fcl_session.is_file() {
+        args.push("--session-file".into());
+        args.push(fcl_session.display().to_string());
+    } else if let Ok(name) = std::fs::read_to_string(&fcl_name) {
+        let name = name.trim();
+        if !name.is_empty() {
+            args.push("--name".into());
+            args.push(name.to_owned());
+        }
+    } else if account::client_id().is_some() {
         if let Ok(session) = account::session_for_game(&paths.home) {
             if let Some(file) = session.file {
                 args.push("--session-file".into());
@@ -143,9 +247,11 @@ def patch_launcher_rs(root: pathlib.Path) -> None:
 def main() -> None:
     root = pathlib.Path(sys.argv[1]).resolve()
     patch_mod_rs(root)
+    patch_jni_rs(root)
+    patch_audio_rs(root)
     patch_install_rs(root)
     patch_launcher_rs(root)
-    print("Successfully patched Horizon Android for direct FCL launch!")
+    print("Successfully patched Horizon Android (AudioTrack + FCL account sync + direct launch)!")
 
 
 if __name__ == "__main__":
