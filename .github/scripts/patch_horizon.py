@@ -561,8 +561,9 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
 
     # 1. Completely remove Horizon's built-in touch controller, H menu ball, and pointer
     old_draw_touch = """pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudAtlas) {"""
-    new_draw_touch = """pub(crate) fn draw_touch(_batch: &mut HudBatch, _atlas: &horizon_client::hud::HudAtlas) {
+    new_draw_touch = """pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudAtlas) {
     if true {
+        let _ = (batch, atlas);
         return;
     }"""
     assert old_draw_touch in src, "old_draw_touch not found in game/android.rs"
