@@ -61,6 +61,20 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '            unsafe { std::env::set_var("WGPU_BACKEND", if b == "gles" { "gl" } else { &b }) };\n'
         '        }\n'
         '    }\n'
+        '    let offline_skin = paths.data.join("fcl_offline_skin.png");\n'
+        '    if offline_skin.is_file() {\n'
+        '        unsafe { std::env::set_var("HORIZON_OFFLINE_SKIN", &offline_skin) };\n'
+        '        let model = std::fs::read_to_string(paths.data.join("fcl_offline_skin_model.txt"))\n'
+        '            .unwrap_or_default();\n'
+        '        let model = model.trim();\n'
+        '        if !model.is_empty() {\n'
+        '            unsafe { std::env::set_var("HORIZON_OFFLINE_SKIN_MODEL", model) };\n'
+        '        }\n'
+        '    }\n'
+        '    let offline_cape = paths.data.join("fcl_offline_cape.png");\n'
+        '    if offline_cape.is_file() {\n'
+        '        unsafe { std::env::set_var("HORIZON_OFFLINE_CAPE", &offline_cape) };\n'
+        '    }\n'
         '    horizon_client_render::audio::set_android_audio_writer(Box::new(|b| jni::audio_write(b)));'
     )
     assert target in src, "target not found in mod.rs"
@@ -114,6 +128,39 @@ pub fn set_android_audio_writer(writer: Box<dyn FnMut(&[u8]) + Send>) {
     target_struct = "pub struct Audio {"
     assert target_struct in src, "target_struct not found in audio.rs"
     src = src.replace(target_struct, writer_def + "\n" + target_struct, 1)
+
+    target_opened = """        let (stream, live) = match opened {
+            Ok(v) => (Some(v), true),
+            Err(e) => {
+                if output {
+                    log::warn!("Horizon: no sound: {e}");
+                }
+                (None, false)
+            }
+        };"""
+    replacement_opened = """        let (stream, live) = match opened {
+            Ok(v) => (Some(v), true),
+            Err(e) => {
+                #[cfg(all(target_os = "android", not(feature = "audio")))]
+                {
+                    if output {
+                        log::info!("Horizon: using Android AudioTrack JNI audio output");
+                        (None, true)
+                    } else {
+                        (None, false)
+                    }
+                }
+                #[cfg(not(all(target_os = "android", not(feature = "audio"))))]
+                {
+                    if output {
+                        log::warn!("Horizon: no sound: {e}");
+                    }
+                    (None, false)
+                }
+            }
+        };"""
+    assert target_opened in src, "target_opened not found in audio.rs"
+    src = src.replace(target_opened, replacement_opened, 1)
 
     target_live = """        let mut engine = SoundEngine::new(registry);
         engine.loaded = live;"""

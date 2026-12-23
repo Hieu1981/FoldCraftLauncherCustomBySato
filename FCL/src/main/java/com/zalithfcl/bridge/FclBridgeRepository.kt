@@ -2171,11 +2171,36 @@ class FclBridgeRepository(private val context: Context) {
                         sessionFile.writeText(obj.toString())
                         sessionFile.setReadable(false, false)
                         sessionFile.setReadable(true, true)
+                        sessionFile.setWritable(false, false)
+                        sessionFile.setWritable(true, true)
                     } else {
                         sessionFile.delete()
                     }
                 } else {
                     sessionFile.delete()
+                }
+                val skinOut = File(launcherDir, "fcl_offline_skin.png")
+                val capeOut = File(launcherDir, "fcl_offline_cape.png")
+                val modelOut = File(launcherDir, "fcl_offline_skin_model.txt")
+                if (selectedAcc != null) {
+                    val loaded = runCatching { com.tungsten.fcl.game.TexturesLoader.loadSkinAndCape(selectedAcc) }.getOrNull()
+                    if (loaded != null && loaded.skin() != null) {
+                        skinOut.outputStream().use { loaded.skin().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        val resolvedModel = loaded.model() ?: com.tungsten.fclcore.auth.yggdrasil.TextureModel.detectUUID(selectedAcc.uuid)
+                        modelOut.writeText(if (resolvedModel == com.tungsten.fclcore.auth.yggdrasil.TextureModel.ALEX) "slim" else "classic")
+                    } else {
+                        skinOut.delete()
+                        modelOut.delete()
+                    }
+                    if (loaded != null && loaded.cape() != null) {
+                        capeOut.outputStream().use { loaded.cape().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    } else {
+                        capeOut.delete()
+                    }
+                } else {
+                    skinOut.delete()
+                    capeOut.delete()
+                    modelOut.delete()
                 }
             }
             if (needsPrepare && horizonMcDir != null) {
