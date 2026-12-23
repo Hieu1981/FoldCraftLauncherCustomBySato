@@ -396,8 +396,6 @@ impl ApplicationHandler for Shell {
         self.window_ready = true;
         if let Some(g) = &mut self.game {
             g.resumed(event_loop);
-        } else {
-            self.try_start_game(event_loop);
         }
     }
 

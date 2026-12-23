@@ -100,6 +100,13 @@ public class FclHorizonOverlay extends View {
 
     private void loadController(String controllerId) {
         try {
+            com.tungsten.fclauncher.utils.FCLPath.loadPaths(getContext().getApplicationContext());
+            if (!com.tungsten.fcl.control.data.ButtonStyles.isInitialized()) {
+                com.tungsten.fcl.control.data.ButtonStyles.init();
+            }
+            if (!com.tungsten.fcl.control.data.DirectionStyles.isInitialized()) {
+                com.tungsten.fcl.control.data.DirectionStyles.init();
+            }
             if (!Controllers.isInitialized()) {
                 Controllers.init();
             }
@@ -192,16 +199,19 @@ public class FclHorizonOverlay extends View {
         updatePillRect();
 
         if (fclControlsEnabled && buttonsVisible && controller != null) {
-            for (ControlViewGroup group : allGroups) {
-                if (!visibleGroupIds.contains(group.getId())) {
-                    continue;
+            try {
+                for (ControlViewGroup group : allGroups) {
+                    if (!visibleGroupIds.contains(group.getId())) {
+                        continue;
+                    }
+                    for (ControlDirectionData dir : group.getViewData().directionList()) {
+                        drawDirection(canvas, dir);
+                    }
+                    for (ControlButtonData btn : group.getViewData().buttonList()) {
+                        drawButton(canvas, btn);
+                    }
                 }
-                for (ControlDirectionData dir : group.getViewData().directionList()) {
-                    drawDirection(canvas, dir);
-                }
-                for (ControlButtonData btn : group.getViewData().buttonList()) {
-                    drawButton(canvas, btn);
-                }
+            } catch (Throwable ignored) {
             }
         }
 

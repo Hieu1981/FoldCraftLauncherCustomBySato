@@ -120,6 +120,22 @@ public class HorizonActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        final Thread.UncaughtExceptionHandler prevHandler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+            try {
+                java.io.File dir = new java.io.File(getFilesDir(), "launcher");
+                dir.mkdirs();
+                java.io.StringWriter sw = new java.io.StringWriter();
+                throwable.printStackTrace(new java.io.PrintWriter(sw));
+                try (java.io.FileWriter fw = new java.io.FileWriter(new java.io.File(dir, "last-crash.txt"))) {
+                    fw.write("JAVA CRASH (" + thread.getName() + "): " + sw.toString());
+                }
+            } catch (Throwable ignored) {
+            }
+            if (prevHandler != null) {
+                prevHandler.uncaughtException(thread, throwable);
+            }
+        });
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
