@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.mio.datastore.GameItemBarSetting
 import com.mio.datastore.appSettingsDataStore
@@ -14,6 +15,10 @@ import com.tungsten.fcl.setting.GameOption
 import com.tungsten.fcl.setting.GameOption.GameOptionListener
 import com.tungsten.fclauncher.keycodes.FCLKeycodes
 import com.tungsten.fclauncher.keycodes.MinecraftKeyBindingMapper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 class GameItemBar @JvmOverloads constructor(
@@ -34,6 +39,23 @@ class GameItemBar @JvmOverloads constructor(
     private val swipeDistanceThreshold = 200f
 
     private var setting: GameItemBarSetting? = null
+    private var fallbackScope: CoroutineScope? = null
+
+    private fun barScope(): CoroutineScope {
+        val owner = gameMenu.activity as? LifecycleOwner
+        if (owner != null) {
+            return owner.lifecycleScope
+        }
+        return fallbackScope ?: CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).also {
+            fallbackScope = it
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        fallbackScope?.cancel()
+        fallbackScope = null
+        super.onDetachedFromWindow()
+    }
 
     init {
         isClickable = true
@@ -71,7 +93,7 @@ class GameItemBar @JvmOverloads constructor(
         }
         optionListener!!.onOptionChanged(false)
         gameOption.addGameOptionListener(optionListener)
-        gameMenu.activity.lifecycleScope.launch {
+        barScope().launch {
             context.appSettingsDataStore.data.collect {
                 setting = it.gameItemBar
             }
@@ -154,7 +176,7 @@ class GameItemBar @JvmOverloads constructor(
         if (!::gameMenu.isInitialized) return
         setting?.let {
             GameItemBarSettingDialog(context, setting!!) { result ->
-                gameMenu.activity.lifecycleScope.launch {
+                barScope().launch {
                     context.appSettingsDataStore.updateData {
                         it.copy(gameItemBar = it.gameItemBar.copy(
                             slideSelection = result.slideSelection,
