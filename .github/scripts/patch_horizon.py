@@ -78,7 +78,15 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '    horizon_client_render::audio::set_android_audio_writer(Box::new(|b| jni::audio_write(b)));'
     )
     assert target in src, "target not found in mod.rs"
-    p.write_text(src.replace(target, replacement, 1), encoding="utf-8")
+    src = src.replace(target, replacement, 1)
+    for dead_mod in ["mod controls;\n", "mod draw;\n", "mod launcher;\n", "mod ui;\n", "mod update;\n"]:
+        src = src.replace(dead_mod, "")
+        src = src.replace(dead_mod.replace("\n", "\r\n"), "")
+    old_shell_init = "    let mut shell = shell::Shell::new(launcher::Launcher::new(app, paths, crash));"
+    new_shell_init = "    let _ = crash;\n    let mut shell = shell::Shell::new(app, paths);"
+    assert old_shell_init in src, "old_shell_init not found in mod.rs"
+    src = src.replace(old_shell_init, new_shell_init, 1)
+    p.write_text(src, encoding="utf-8")
 
 
 def patch_jni_rs(root: pathlib.Path) -> None:
@@ -325,61 +333,141 @@ def patch_install_rs(root: pathlib.Path) -> None:
 
 
 def patch_launcher_rs(root: pathlib.Path) -> None:
-    p = root / "crates/horizon-client/src/android/launcher.rs"
-    src = p.read_text(encoding="utf-8")
+    android_dir = root / "crates/horizon-client/src/android"
+    for dead in ["controls.rs", "draw.rs", "launcher.rs", "ui.rs", "update.rs"]:
+        (android_dir / dead).unlink(missing_ok=True)
 
-    old_update = """            update: update::check(),"""
-    new_update = """            update: Arc::new(Mutex::new(None)),"""
-    assert old_update in src, "old_update not found in launcher.rs"
-    src = src.replace(old_update, new_update, 1)
+    shell_rs = android_dir / "shell.rs"
+    shell_rs.write_text("""//! Direct game host without Horizon's launcher UI.
+use super::install;
+use crate::game::android::AndroidGame;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::platform::android::activity::AndroidApp;
+use winit::window::WindowId;
 
-    old_unpack = """        // The app's own files first, so the version folder is there to read.
-        launcher.run("Unpacking", |app, paths, log| {
-            install::unpack_app(app, paths, log)
-        });
-        launcher"""
-    new_unpack = """        // Auto-prepare when needed; actual game transition waits for resumed() window in about_to_wait().
-        if !launcher.paths.prepared() {
-            launcher.run("Preparing", |app, paths, log| {
-                install::install(app, paths, log)
-            });
+pub struct Shell {
+    app: AndroidApp,
+    paths: install::Paths,
+    game: Option<Box<AndroidGame>>,
+    preparing: Option<std::thread::JoinHandle<Result<(), String>>>,
+    window_ready: bool,
+    pub error: Option<Box<dyn std::error::Error>>,
+}
+
+impl Shell {
+    pub fn new(app: AndroidApp, paths: install::Paths) -> Self {
+        Self {
+            app,
+            paths,
+            game: None,
+            preparing: None,
+            window_ready: false,
+            error: None,
         }
-        launcher"""
-    assert old_unpack in src, "old_unpack not found in launcher.rs"
-    src = src.replace(old_unpack, new_unpack, 1)
+    }
 
-    old_resumed_renderer = """        if self.renderer.is_none()
-            && let Some(window) = &self.window"""
-    new_resumed_renderer = """        if false && self.renderer.is_none()
-            && let Some(window) = &self.window"""
-    assert old_resumed_renderer in src, "old_resumed_renderer not found in launcher.rs"
-    src = src.replace(old_resumed_renderer, new_resumed_renderer, 1)
-
-    old_draw = """    fn draw(&mut self) {"""
-    new_draw = """    fn draw(&mut self) {
-        if true {
+    fn try_start_game(&mut self, event_loop: &ActiveEventLoop) {
+        if self.game.is_some() || !self.window_ready {
             return;
-        }"""
-    assert old_draw in src, "draw not found in launcher.rs"
-    src = src.replace(old_draw, new_draw, 1)
-
-    old_wait = """    pub fn about_to_wait(&mut self) {"""
-    new_wait = """    pub fn about_to_wait(&mut self) {
-        if self.window.is_some()
-            && self.play.is_none()
-            && self.error.is_none()
-            && !self.busy()
-            && self.paths.prepared()
-        {
-            match install::game_args(&self.paths) {
-                Ok(args) => self.play = Some(args),
-                Err(e) => self.error = Some(e),
+        }
+        if let Some(handle) = self.preparing.take() {
+            if !handle.is_finished() {
+                self.preparing = Some(handle);
+                return;
             }
-        }"""
-    assert old_wait in src, "about_to_wait not found in launcher.rs"
-    src = src.replace(old_wait, new_wait, 1)
+            match handle.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    log::error!("Horizon: prepare failed: {e}");
+                    let _ = std::fs::write(self.paths.data.join("last-crash.txt"), &e);
+                    self.error = Some(e.into());
+                    event_loop.exit();
+                    return;
+                }
+                Err(_) => {
+                    let e = "Horizon prepare thread panicked".to_string();
+                    let _ = std::fs::write(self.paths.data.join("last-crash.txt"), &e);
+                    self.error = Some(e.into());
+                    event_loop.exit();
+                    return;
+                }
+            }
+        }
+        if !self.paths.prepared() {
+            let app = self.app.clone();
+            let paths = self.paths.clone();
+            self.preparing = Some(std::thread::spawn(move || {
+                install::install(&app, &paths, &|line| log::info!("Horizon prepare: {line}"))
+            }));
+            return;
+        }
+        match install::game_args(&self.paths).and_then(|args| AndroidGame::start(args).map_err(|e| e.to_string())) {
+            Ok(mut game) => {
+                game.resumed(event_loop);
+                self.game = Some(Box::new(game));
+            }
+            Err(e) => {
+                log::error!("Horizon: the game could not start: {e}");
+                let _ = std::fs::write(self.paths.data.join("last-crash.txt"), &e);
+                self.error = Some(e.into());
+                event_loop.exit();
+            }
+        }
+    }
+}
 
-    p.write_text(src, encoding="utf-8")
+impl ApplicationHandler for Shell {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.window_ready = true;
+        if let Some(g) = &mut self.game {
+            g.resumed(event_loop);
+        } else {
+            self.try_start_game(event_loop);
+        }
+    }
+
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.window_ready = false;
+        if let Some(g) = &mut self.game {
+            g.suspended(event_loop);
+        }
+    }
+
+    fn user_event(&mut self, _: &ActiveEventLoop, (): ()) {}
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if let Some(g) = &mut self.game {
+            g.window_event(event_loop, id, event);
+        }
+    }
+
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        if let Some(g) = &mut self.game {
+            g.device_event(event_loop, id, event);
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(g) = &mut self.game {
+            g.about_to_wait(event_loop);
+        } else {
+            self.try_start_game(event_loop);
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                std::time::Instant::now() + std::time::Duration::from_millis(50),
+            ));
+        }
+    }
+
+    fn exiting(&mut self, event_loop: &ActiveEventLoop) {
+        if let Some(g) = &mut self.game {
+            g.exiting(event_loop);
+            self.error = g.error();
+        }
+    }
+}
+""", encoding="utf-8")
 
 
 def patch_gfx_rs(root: pathlib.Path) -> None:
