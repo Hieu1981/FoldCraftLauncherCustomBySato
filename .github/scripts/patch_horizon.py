@@ -145,7 +145,7 @@ extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclKey<'call
 ) {
     push_fcl_input(FclInputEvent::Key {
         glfw_code,
-        pressed: pressed != 0,
+        pressed,
     });
 }
 
@@ -158,7 +158,7 @@ extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclMouseButt
 ) {
     push_fcl_input(FclInputEvent::MouseButton {
         button,
-        pressed: pressed != 0,
+        pressed,
     });
 }
 
@@ -187,7 +187,7 @@ extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclControlsM
     _class: JClass<'caller>,
     enabled: jni::sys::jboolean,
 ) {
-    FCL_CONTROLS_ENABLED.store(enabled != 0, std::sync::atomic::Ordering::Relaxed);
+    FCL_CONTROLS_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
     if let Some(proxy) = WAKE.lock().unwrap().as_ref() {
         let _ = proxy.send_event(());
     }
@@ -394,6 +394,9 @@ def patch_gfx_rs(root: pathlib.Path) -> None:
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
+    pub fn needs_surface(&self) -> bool {
+        self.surface.is_none() || self.surface_unconfigured
+    }
     pub fn release_surface(&mut self) {"""
     assert target in src, "release_surface not found in gfx.rs"
     p.write_text(src.replace(target, addition, 1), encoding="utf-8")
@@ -438,7 +441,7 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                 if size.width > 0
                     && size.height > 0
                     && let Some(renderer) = self.renderer()
-                    && (renderer.surface.is_none() || renderer.surface_unconfigured)
+                    && renderer.needs_surface()
                 {
                     let _ = renderer.recreate_surface();
                 }
