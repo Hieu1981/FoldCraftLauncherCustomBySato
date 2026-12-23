@@ -2149,10 +2149,31 @@ class FclBridgeRepository(private val context: Context) {
             repo.getGameVersion(it).orElse("") == "26.3" || it.id == "26.3"
         }
         val selectedAcc = Accounts.getSelectedAccount()
+        val controllerId = runCatching {
+            val vid = fcl263?.id ?: _selectedVersionId.value
+            val verSetting = if (vid.isNotBlank()) runCatching { repo.getVersionSetting(vid) }.getOrNull() else null
+            verSetting?.controller?.takeIf { it.isNotBlank() } ?: currentGlobalSetting().controller
+        }.getOrNull()
         val needsPrepare = horizonMcDir != null && !preparedMarker.exists()
-        if (needsPrepare) {
-            toast("Đang chuẩn bị tài nguyên Minecraft 26.3 cho Horizon...")
-        }
+        val loadingDialog = runCatching {
+            val ctx = activityContext
+            val box = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                val pad = (18 * ctx.resources.displayMetrics.density).toInt()
+                setPadding(pad, pad, pad, pad)
+                addView(android.widget.ProgressBar(ctx).apply { isIndeterminate = true })
+                addView(android.widget.TextView(ctx).apply {
+                    text = if (needsPrepare) "Đang chuẩn bị Minecraft 26.3 (Horizon)..." else "Đang khởi chạy Minecraft 26.3..."
+                    textSize = 14f
+                    setPadding((14 * ctx.resources.displayMetrics.density).toInt(), 0, 0, 0)
+                })
+            }
+            android.app.AlertDialog.Builder(ctx)
+                .setView(box)
+                .setCancelable(false)
+                .show()
+        }.getOrNull()
         Thread {
             runCatching {
                 val launcherDir = File(activityContext.filesDir, "launcher")
@@ -2279,10 +2300,16 @@ class FclBridgeRepository(private val context: Context) {
                     }
                 }
             }
-            val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching { loadingDialog?.dismiss() }
+                val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (!controllerId.isNullOrBlank()) {
+                        putExtra("controller", controllerId)
+                    }
+                }
+                activityContext.startActivity(intent)
             }
-            activityContext.startActivity(intent)
         }.start()
     }
 

@@ -108,6 +108,90 @@ pub fn audio_write(pcm_bytes: &[u8]) {
         Ok(())
     });
 }
+
+#[derive(Debug, Clone, Copy)]
+pub enum FclInputEvent {
+    Key { glfw_code: i32, pressed: bool },
+    MouseButton { button: i32, pressed: bool },
+    Scroll { lines: f32 },
+    LookDelta { dx: f32, dy: f32 },
+}
+
+static FCL_INPUTS: Mutex<VecDeque<FclInputEvent>> = Mutex::new(VecDeque::new());
+static FCL_CONTROLS_ENABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn fcl_controls_enabled() -> bool {
+    FCL_CONTROLS_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn take_fcl_inputs() -> Vec<FclInputEvent> {
+    FCL_INPUTS.lock().unwrap().drain(..).collect()
+}
+
+fn push_fcl_input(ev: FclInputEvent) {
+    FCL_INPUTS.lock().unwrap().push_back(ev);
+    if let Some(proxy) = WAKE.lock().unwrap().as_ref() {
+        let _ = proxy.send_event(());
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclKey<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    glfw_code: jni::sys::jint,
+    pressed: jni::sys::jboolean,
+) {
+    push_fcl_input(FclInputEvent::Key {
+        glfw_code,
+        pressed: pressed != 0,
+    });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclMouseButton<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    button: jni::sys::jint,
+    pressed: jni::sys::jboolean,
+) {
+    push_fcl_input(FclInputEvent::MouseButton {
+        button,
+        pressed: pressed != 0,
+    });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclScroll<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    lines: jni::sys::jfloat,
+) {
+    push_fcl_input(FclInputEvent::Scroll { lines });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclLookDelta<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    dx: jni::sys::jfloat,
+    dy: jni::sys::jfloat,
+) {
+    push_fcl_input(FclInputEvent::LookDelta { dx, dy });
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclControlsMode<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    enabled: jni::sys::jboolean,
+) {
+    FCL_CONTROLS_ENABLED.store(enabled != 0, std::sync::atomic::Ordering::Relaxed);
+    if let Some(proxy) = WAKE.lock().unwrap().as_ref() {
+        let _ = proxy.send_event(());
+    }
+}
 """
     p.write_text(src + addition, encoding="utf-8")
 
@@ -266,11 +350,18 @@ def patch_launcher_rs(root: pathlib.Path) -> None:
 
     old_resumed_renderer = """        if self.renderer.is_none()
             && let Some(window) = &self.window"""
-    new_resumed_renderer = """        if self.renderer.is_none()
-            && !self.paths.prepared()
+    new_resumed_renderer = """        if false && self.renderer.is_none()
             && let Some(window) = &self.window"""
     assert old_resumed_renderer in src, "old_resumed_renderer not found in launcher.rs"
     src = src.replace(old_resumed_renderer, new_resumed_renderer, 1)
+
+    old_draw = """    fn draw(&mut self) {"""
+    new_draw = """    fn draw(&mut self) {
+        if true {
+            return;
+        }"""
+    assert old_draw in src, "draw not found in launcher.rs"
+    src = src.replace(old_draw, new_draw, 1)
 
     old_wait = """    pub fn about_to_wait(&mut self) {"""
     new_wait = """    pub fn about_to_wait(&mut self) {
@@ -291,6 +382,243 @@ def patch_launcher_rs(root: pathlib.Path) -> None:
     p.write_text(src, encoding="utf-8")
 
 
+def patch_gfx_rs(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-client-render/src/gfx.rs"
+    src = p.read_text(encoding="utf-8")
+    target = """    pub fn release_surface(&mut self) {"""
+    addition = """    /// Drop the window surface without keeping it in `spare_surface` (Android surfaceDestroyed).
+    pub fn discard_surface(&mut self) {
+        self.release_surface();
+        *self
+            .spare_surface
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+    pub fn release_surface(&mut self) {"""
+    assert target in src, "release_surface not found in gfx.rs"
+    p.write_text(src.replace(target, addition, 1), encoding="utf-8")
+
+
+def patch_game_android_rs(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-client/src/game/android.rs"
+    src = p.read_text(encoding="utf-8")
+
+    # 1. Hide Horizon's built-in touch buttons when FCL controls overlay is active
+    old_draw_controls = """        if !o.settings.controls_hidden {
+            o.controls"""
+    new_draw_controls = """        if !o.settings.controls_hidden && !jni::fcl_controls_enabled() {
+            o.controls"""
+    assert old_draw_controls in src, "old_draw_controls not found in game/android.rs"
+    src = src.replace(old_draw_controls, new_draw_controls, 1)
+
+    old_touch_controls = """                    if o.settings.controls_hidden {
+                        return Claim::None;
+                    }"""
+    new_touch_controls = """                    if o.settings.controls_hidden || jni::fcl_controls_enabled() {
+                        return Claim::None;
+                    }"""
+    assert old_touch_controls in src, "old_touch_controls not found in game/android.rs"
+    src = src.replace(old_touch_controls, new_touch_controls, 1)
+
+    # 2. Fix screen-off -> screen-on black screen: discard dead surface on suspend,
+    #    recreate surface on Resized if surface was lost/unconfigured.
+    old_suspend = """        if let Some(renderer) = self.renderer() {
+            renderer.release_surface();
+            renderer.suspended = true;
+        }"""
+    new_suspend = """        if let Some(renderer) = self.renderer() {
+            renderer.discard_surface();
+            renderer.suspended = true;
+        }"""
+    assert old_suspend in src, "old_suspend not found in game/android.rs"
+    src = src.replace(old_suspend, new_suspend, 1)
+
+    old_window_event_fallback = """            event => self.app.window_event(event_loop, id, event),"""
+    new_window_event_fallback = """            WindowEvent::Resized(size) => {
+                if size.width > 0
+                    && size.height > 0
+                    && let Some(renderer) = self.renderer()
+                    && (renderer.surface.is_none() || renderer.surface_unconfigured)
+                {
+                    let _ = renderer.recreate_surface();
+                }
+                self.app.window_event(event_loop, id, WindowEvent::Resized(size));
+            }
+            event => self.app.window_event(event_loop, id, event),"""
+    assert old_window_event_fallback in src, "old_window_event_fallback not found in game/android.rs"
+    src = src.replace(old_window_event_fallback, new_window_event_fallback, 1)
+
+    # 3. Drain FCL JNI input queue in about_to_wait
+    old_apply = """        self.apply_control_events(event_loop);"""
+    new_apply = """        self.apply_control_events(event_loop);
+        self.apply_fcl_inputs(event_loop);"""
+    assert old_apply in src, "old_apply not found in game/android.rs"
+    src = src.replace(old_apply, new_apply, 1)
+
+    helper_anchor = """    fn apply_control_events(&mut self, event_loop: &ActiveEventLoop) {"""
+    helper_code = """    fn apply_fcl_inputs(&mut self, event_loop: &ActiveEventLoop) {
+        let events = jni::take_fcl_inputs();
+        if events.is_empty() {
+            return;
+        }
+        for ev in events {
+            match ev {
+                jni::FclInputEvent::Key { glfw_code, pressed } => {
+                    let Some(key) = fcl_glfw_to_keycode(glfw_code) else {
+                        continue;
+                    };
+                    if let Some(game) = ready(&mut self.app) {
+                        if pressed {
+                            game.physical_keys.insert(key);
+                        } else {
+                            game.physical_keys.remove(&key);
+                        }
+                        let action = if pressed {
+                            horizon_client::debug_keys::KeyAction::Press
+                        } else {
+                            horizon_client::debug_keys::KeyAction::Release
+                        };
+                        if game.debug_key(key, action) {
+                            continue;
+                        }
+                        if key == KeyCode::Escape {
+                            if pressed {
+                                let _ = game.pad_back();
+                            }
+                        } else {
+                            let _ = game.mapped_key(key, pressed, false, key, Source::Keyboard);
+                        }
+                    }
+                }
+                jni::FclInputEvent::MouseButton { button, pressed } => {
+                    let btn = match button {
+                        0 => MouseButton::Left,
+                        1 => MouseButton::Right,
+                        2 => MouseButton::Middle,
+                        _ => continue,
+                    };
+                    self.mouse_button(event_loop, btn, pressed);
+                }
+                jni::FclInputEvent::Scroll { lines } => {
+                    self.wheel(event_loop, lines);
+                }
+                jni::FclInputEvent::LookDelta { dx, dy } => {
+                    if let Some(game) = ready(&mut self.app) {
+                        game.mouse.on_move(
+                            0.0,
+                            0.0,
+                            f64::from(dx),
+                            f64::from(dy),
+                            true,
+                            true,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn apply_control_events(&mut self, event_loop: &ActiveEventLoop) {"""
+    assert helper_anchor in src, "helper_anchor not found in game/android.rs"
+    src = src.replace(helper_anchor, helper_code, 1)
+
+    mapper_fn = """
+fn fcl_glfw_to_keycode(code: i32) -> Option<KeyCode> {
+    Some(match code {
+        32 => KeyCode::Space,
+        39 => KeyCode::Quote,
+        44 => KeyCode::Comma,
+        45 => KeyCode::Minus,
+        46 => KeyCode::Period,
+        47 => KeyCode::Slash,
+        48 => KeyCode::Digit0,
+        49 => KeyCode::Digit1,
+        50 => KeyCode::Digit2,
+        51 => KeyCode::Digit3,
+        52 => KeyCode::Digit4,
+        53 => KeyCode::Digit5,
+        54 => KeyCode::Digit6,
+        55 => KeyCode::Digit7,
+        56 => KeyCode::Digit8,
+        57 => KeyCode::Digit9,
+        59 => KeyCode::Semicolon,
+        61 => KeyCode::Equal,
+        65 => KeyCode::KeyA,
+        66 => KeyCode::KeyB,
+        67 => KeyCode::KeyC,
+        68 => KeyCode::KeyD,
+        69 => KeyCode::KeyE,
+        70 => KeyCode::KeyF,
+        71 => KeyCode::KeyG,
+        72 => KeyCode::KeyH,
+        73 => KeyCode::KeyI,
+        74 => KeyCode::KeyJ,
+        75 => KeyCode::KeyK,
+        76 => KeyCode::KeyL,
+        77 => KeyCode::KeyM,
+        78 => KeyCode::KeyN,
+        79 => KeyCode::KeyO,
+        80 => KeyCode::KeyP,
+        81 => KeyCode::KeyQ,
+        82 => KeyCode::KeyR,
+        83 => KeyCode::KeyS,
+        84 => KeyCode::KeyT,
+        85 => KeyCode::KeyU,
+        86 => KeyCode::KeyV,
+        87 => KeyCode::KeyW,
+        88 => KeyCode::KeyX,
+        89 => KeyCode::KeyY,
+        90 => KeyCode::KeyZ,
+        91 => KeyCode::BracketLeft,
+        92 => KeyCode::Backslash,
+        93 => KeyCode::BracketRight,
+        96 => KeyCode::Backquote,
+        256 => KeyCode::Escape,
+        257 => KeyCode::Enter,
+        258 => KeyCode::Tab,
+        259 => KeyCode::Backspace,
+        260 => KeyCode::Insert,
+        261 => KeyCode::Delete,
+        262 => KeyCode::ArrowRight,
+        263 => KeyCode::ArrowLeft,
+        264 => KeyCode::ArrowDown,
+        265 => KeyCode::ArrowUp,
+        266 => KeyCode::PageUp,
+        267 => KeyCode::PageDown,
+        268 => KeyCode::Home,
+        269 => KeyCode::End,
+        280 => KeyCode::CapsLock,
+        281 => KeyCode::ScrollLock,
+        282 => KeyCode::NumLock,
+        283 => KeyCode::PrintScreen,
+        284 => KeyCode::Pause,
+        290 => KeyCode::F1,
+        291 => KeyCode::F2,
+        292 => KeyCode::F3,
+        293 => KeyCode::F4,
+        294 => KeyCode::F5,
+        295 => KeyCode::F6,
+        296 => KeyCode::F7,
+        297 => KeyCode::F8,
+        298 => KeyCode::F9,
+        299 => KeyCode::F10,
+        300 => KeyCode::F11,
+        301 => KeyCode::F12,
+        340 => KeyCode::ShiftLeft,
+        341 => KeyCode::ControlLeft,
+        342 => KeyCode::AltLeft,
+        343 => KeyCode::SuperLeft,
+        344 => KeyCode::ShiftRight,
+        345 => KeyCode::ControlRight,
+        346 => KeyCode::AltRight,
+        347 => KeyCode::SuperRight,
+        _ => return None,
+    })
+}
+"""
+    p.write_text(src + mapper_fn, encoding="utf-8")
+
+
 def main() -> None:
     root = pathlib.Path(sys.argv[1]).resolve()
     patch_mod_rs(root)
@@ -298,7 +626,9 @@ def main() -> None:
     patch_audio_rs(root)
     patch_install_rs(root)
     patch_launcher_rs(root)
-    print("Successfully patched Horizon Android (AudioTrack + FCL account sync + direct launch)!")
+    patch_gfx_rs(root)
+    patch_game_android_rs(root)
+    print("Successfully patched Horizon Android (AudioTrack + FCL account/skin + FCL JNI input + screen-on fix + no launcher UI)!")
 
 
 if __name__ == "__main__":

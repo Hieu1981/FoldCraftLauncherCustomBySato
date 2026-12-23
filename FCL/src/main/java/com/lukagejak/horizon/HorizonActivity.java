@@ -44,11 +44,17 @@ public class HorizonActivity extends NativeActivity {
     static native void nativeKeyboard(boolean shown);
     static native void nativePicked(String name, String text);
     static native void nativeGyro(float x, float y);
+    static native void nativeFclKey(int glfwKeyCode, boolean pressed);
+    static native void nativeFclMouseButton(int button, boolean pressed);
+    static native void nativeFclScroll(float lines);
+    static native void nativeFclLookDelta(float dx, float dy);
+    static native void nativeFclControlsMode(boolean enabled);
 
     private static final int SAVE_DOCUMENT = 1;
     private static final int OPEN_DOCUMENTS = 2;
 
     private TextSink sink;
+    private FclHorizonOverlay fclOverlay;
     private String toSave;
     private boolean keyboardShown;
     private SensorEventListener gyroscope;
@@ -116,8 +122,23 @@ public class HorizonActivity extends NativeActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            getWindow().setAttributes(lp);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
         sink = new TextSink(this);
         addContentView(sink, new ViewGroup.LayoutParams(1, 1));
+        String controllerId = getIntent() != null ? getIntent().getStringExtra("controller") : null;
+        fclOverlay = new FclHorizonOverlay(this, controllerId);
+        addContentView(fclOverlay, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
                 boolean shown = insets.isVisible(WindowInsets.Type.ime());
@@ -133,6 +154,23 @@ public class HorizonActivity extends NativeActivity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> nativeKey(3));
         }
         immersive();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        immersive();
+        if (fclOverlay != null) {
+            fclOverlay.invalidate();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (fclOverlay != null) {
+            fclOverlay.releaseAll();
+        }
+        super.onPause();
     }
 
     @Override
