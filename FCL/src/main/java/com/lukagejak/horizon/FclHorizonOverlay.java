@@ -53,6 +53,7 @@ public class FclHorizonOverlay extends View {
 
     private final SparseArray<ActiveButtonTouch> activeButtons = new SparseArray<>();
     private final SparseArray<ActiveDirTouch> activeDirs = new SparseArray<>();
+    private final Set<Integer> forwardedPointers = new HashSet<>();
     private final Set<String> toggledButtonIds = new HashSet<>();
     private final Map<Integer, Integer> keyRefCount = new HashMap<>();
 
@@ -343,37 +344,38 @@ public class FclHorizonOverlay extends View {
                     pillMoved = false;
                     return true;
                 }
-                if (!fclControlsEnabled || !buttonsVisible || controller == null) {
-                    return false;
-                }
-                // Check FCL buttons first (top-most first)
-                for (int g = allGroups.size() - 1; g >= 0; g--) {
-                    ControlViewGroup group = allGroups.get(g);
-                    if (!visibleGroupIds.contains(group.getId())) continue;
-                    List<ControlButtonData> btns = group.getViewData().buttonList();
-                    for (int i = btns.size() - 1; i >= 0; i--) {
-                        ControlButtonData btn = btns.get(i);
-                        RectF r = computeControlRect(btn.getBaseInfo());
-                        if (r.contains(x, y)) {
-                            handleButtonDown(pointerId, btn, x, y);
-                            invalidate();
-                            return true;
+                if (fclControlsEnabled && buttonsVisible && controller != null) {
+                    // Check FCL buttons first (top-most first)
+                    for (int g = allGroups.size() - 1; g >= 0; g--) {
+                        ControlViewGroup group = allGroups.get(g);
+                        if (!visibleGroupIds.contains(group.getId())) continue;
+                        List<ControlButtonData> btns = group.getViewData().buttonList();
+                        for (int i = btns.size() - 1; i >= 0; i--) {
+                            ControlButtonData btn = btns.get(i);
+                            RectF r = computeControlRect(btn.getBaseInfo());
+                            if (r.contains(x, y)) {
+                                handleButtonDown(pointerId, btn, x, y);
+                                invalidate();
+                                return true;
+                            }
+                        }
+                        List<ControlDirectionData> dirs = group.getViewData().directionList();
+                        for (int i = dirs.size() - 1; i >= 0; i--) {
+                            ControlDirectionData dir = dirs.get(i);
+                            RectF r = computeControlRect(dir.getBaseInfo());
+                            if (r.contains(x, y)) {
+                                ActiveDirTouch ad = new ActiveDirTouch(dir, r, x, y);
+                                activeDirs.put(pointerId, ad);
+                                updateDirectionTouch(ad, x, y);
+                                invalidate();
+                                return true;
+                            }
                         }
                     }
-                    List<ControlDirectionData> dirs = group.getViewData().directionList();
-                    for (int i = dirs.size() - 1; i >= 0; i--) {
-                        ControlDirectionData dir = dirs.get(i);
-                        RectF r = computeControlRect(dir.getBaseInfo());
-                        if (r.contains(x, y)) {
-                            ActiveDirTouch ad = new ActiveDirTouch(dir, r, x, y);
-                            activeDirs.put(pointerId, ad);
-                            updateDirectionTouch(ad, x, y);
-                            invalidate();
-                            return true;
-                        }
-                    }
                 }
-                return false;
+                forwardedPointers.add(pointerId);
+                HorizonActivity.nativeFclTouch(pointerId, 0, x, y);
+                return true;
             }
             case MotionEvent.ACTION_MOVE: {
                 boolean handled = false;
@@ -402,6 +404,10 @@ public class FclHorizonOverlay extends View {
                     ActiveDirTouch ad = activeDirs.get(pid);
                     if (ad != null) {
                         updateDirectionTouch(ad, x, y);
+                        handled = true;
+                    }
+                    if (forwardedPointers.contains(pid)) {
+                        HorizonActivity.nativeFclTouch(pid, 1, x, y);
                         handled = true;
                     }
                 }
@@ -433,10 +439,18 @@ public class FclHorizonOverlay extends View {
                     invalidate();
                     return true;
                 }
+                if (forwardedPointers.remove(pointerId)) {
+                    HorizonActivity.nativeFclTouch(pointerId, 2, event.getX(index), event.getY(index));
+                    return true;
+                }
                 return false;
             }
             case MotionEvent.ACTION_CANCEL: {
                 pillPointerId = -1;
+                for (int pid : forwardedPointers) {
+                    HorizonActivity.nativeFclTouch(pid, 3, 0f, 0f);
+                }
+                forwardedPointers.clear();
                 if (activeButtons.size() > 0 || activeDirs.size() > 0) {
                     releaseAll();
                     return true;

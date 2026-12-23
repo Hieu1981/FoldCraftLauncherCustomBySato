@@ -158,6 +158,7 @@ pub enum FclInputEvent {
     MouseButton { button: i32, pressed: bool },
     Scroll { lines: f32 },
     LookDelta { dx: f32, dy: f32 },
+    Touch { id: u64, phase: u8, x: f32, y: f32 },
 }
 
 static FCL_INPUTS: Mutex<VecDeque<FclInputEvent>> = Mutex::new(VecDeque::new());
@@ -234,6 +235,23 @@ extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclControlsM
     if let Some(proxy) = WAKE.lock().unwrap().as_ref() {
         let _ = proxy.send_event(());
     }
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclTouch<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    pointer_id: jni::sys::jint,
+    phase: jni::sys::jint,
+    x: jni::sys::jfloat,
+    y: jni::sys::jfloat,
+) {
+    push_fcl_input(FclInputEvent::Touch {
+        id: pointer_id as u64,
+        phase: phase as u8,
+        x,
+        y,
+    });
 }
 """
     p.write_text(src + addition, encoding="utf-8")
@@ -636,6 +654,27 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                             true,
                             true,
                         );
+                    }
+                }
+                jni::FclInputEvent::Touch { id, phase, x, y } => {
+                    if let Some(win_id) = self.window().map(|w| w.id()) {
+                        let phase = match phase {
+                            0 => TouchPhase::Started,
+                            1 => TouchPhase::Moved,
+                            2 => TouchPhase::Ended,
+                            _ => TouchPhase::Cancelled,
+                        };
+                        let finger = Finger {
+                            device_id: unsafe { winit::event::DeviceId::dummy() },
+                            phase,
+                            location: winit::dpi::PhysicalPosition::new(
+                                f64::from(x),
+                                f64::from(y),
+                            ),
+                            force: None,
+                            id,
+                        };
+                        self.touch(event_loop, win_id, finger);
                     }
                 }
             }

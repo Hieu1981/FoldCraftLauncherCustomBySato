@@ -49,12 +49,14 @@ public class HorizonActivity extends NativeActivity {
     static native void nativeFclScroll(float lines);
     static native void nativeFclLookDelta(float dx, float dy);
     static native void nativeFclControlsMode(boolean enabled);
+    static native void nativeFclTouch(int pointerId, int phase, float x, float y);
 
     private static final int SAVE_DOCUMENT = 1;
     private static final int OPEN_DOCUMENTS = 2;
 
     private TextSink sink;
     private FclHorizonOverlay fclOverlay;
+    private boolean overlayAttached;
     private String toSave;
     private boolean keyboardShown;
     private SensorEventListener gyroscope;
@@ -105,6 +107,13 @@ public class HorizonActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        if (overlayAttached && fclOverlay != null) {
+            try {
+                getWindowManager().removeViewImmediate(fclOverlay);
+            } catch (Throwable ignored) {
+            }
+            overlayAttached = false;
+        }
         synchronized (audioLock) {
             if (audioTrack != null) {
                 try {
@@ -152,9 +161,31 @@ public class HorizonActivity extends NativeActivity {
         addContentView(sink, new ViewGroup.LayoutParams(1, 1));
         String controllerId = getIntent() != null ? getIntent().getStringExtra("controller") : null;
         fclOverlay = new FclHorizonOverlay(this, controllerId);
-        addContentView(fclOverlay, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
+        getWindow().getDecorView().post(() -> {
+            if (isFinishing() || isDestroyed() || overlayAttached) {
+                return;
+            }
+            try {
+                WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                        android.graphics.PixelFormat.TRANSLUCENT);
+                params.token = getWindow().getDecorView().getWindowToken();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                }
+                getWindowManager().addView(fclOverlay, params);
+                overlayAttached = true;
+            } catch (Throwable ignored) {
+            }
+        });
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
                 boolean shown = insets.isVisible(WindowInsets.Type.ime());
