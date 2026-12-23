@@ -665,7 +665,7 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                             _ => TouchPhase::Cancelled,
                         };
                         let finger = Finger {
-                            device_id: unsafe { winit::event::DeviceId::dummy() },
+                            device_id: winit::event::DeviceId::dummy(),
                             phase,
                             location: winit::dpi::PhysicalPosition::new(
                                 f64::from(x),
