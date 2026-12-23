@@ -157,20 +157,34 @@ pub enum FclInputEvent {
     Key { glfw_code: i32, pressed: bool },
     MouseButton { button: i32, pressed: bool },
     Scroll { lines: f32 },
+    CursorPos { x: f32, y: f32 },
     LookDelta { dx: f32, dy: f32 },
-    Touch { id: u64, phase: u8, x: f32, y: f32 },
+    Char { ch: char },
 }
 
 static FCL_INPUTS: Mutex<VecDeque<FclInputEvent>> = Mutex::new(VecDeque::new());
-static FCL_CONTROLS_ENABLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-pub fn fcl_controls_enabled() -> bool {
-    FCL_CONTROLS_ENABLED.load(std::sync::atomic::Ordering::Relaxed)
-}
 
 pub fn take_fcl_inputs() -> Vec<FclInputEvent> {
     FCL_INPUTS.lock().unwrap().drain(..).collect()
+}
+
+pub fn notify_cursor_mode(mode: i32) {
+    let context = ndk_context::android_context();
+    let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast()) };
+    let activity = ACTIVITY.load(std::sync::atomic::Ordering::Relaxed) as jni::sys::jobject;
+    if activity.is_null() {
+        return;
+    }
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let activity = unsafe { env.as_cast_raw::<JObject<'static>>(&activity) }?;
+        env.call_method(
+            &*activity,
+            jni_str!("onCursorModeChanged"),
+            jni_sig!("(I)V"),
+            &[JValue::Int(mode)],
+        )?;
+        Ok(())
+    });
 }
 
 fn push_fcl_input(ev: FclInputEvent) {
@@ -216,6 +230,16 @@ extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclScroll<'c
 }
 
 #[unsafe(no_mangle)]
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclCursorPos<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    x: jni::sys::jfloat,
+    y: jni::sys::jfloat,
+) {
+    push_fcl_input(FclInputEvent::CursorPos { x, y });
+}
+
+#[unsafe(no_mangle)]
 extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclLookDelta<'caller>(
     _env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
@@ -226,32 +250,22 @@ extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclLookDelta
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclControlsMode<'caller>(
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclChar<'caller>(
     _env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
-    enabled: jni::sys::jboolean,
+    ch: jni::sys::jchar,
 ) {
-    FCL_CONTROLS_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
-    if let Some(proxy) = WAKE.lock().unwrap().as_ref() {
-        let _ = proxy.send_event(());
+    if let Some(c) = char::from_u32(u32::from(ch)) {
+        push_fcl_input(FclInputEvent::Char { ch: c });
     }
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclTouch<'caller>(
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclGetFps<'caller>(
     _env: EnvUnowned<'caller>,
     _class: JClass<'caller>,
-    pointer_id: jni::sys::jint,
-    phase: jni::sys::jint,
-    x: jni::sys::jfloat,
-    y: jni::sys::jfloat,
-) {
-    push_fcl_input(FclInputEvent::Touch {
-        id: pointer_id as u64,
-        phase: phase as u8,
-        x,
-        y,
-    });
+) -> jni::sys::jint {
+    0
 }
 """
     p.write_text(src + addition, encoding="utf-8")
@@ -545,22 +559,27 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
     p = root / "crates/horizon-client/src/game/android.rs"
     src = p.read_text(encoding="utf-8")
 
-    # 1. Hide Horizon's built-in touch buttons when FCL controls overlay is active
-    old_draw_controls = """        if !o.settings.controls_hidden {
-            o.controls"""
-    new_draw_controls = """        if !o.settings.controls_hidden && !jni::fcl_controls_enabled() {
-            o.controls"""
-    assert old_draw_controls in src, "old_draw_controls not found in game/android.rs"
-    src = src.replace(old_draw_controls, new_draw_controls, 1)
+    # 1. Completely remove Horizon's built-in touch controller, H menu ball, and pointer
+    old_draw_touch = """pub(crate) fn draw_touch(batch: &mut HudBatch, atlas: &horizon_client::hud::HudAtlas) {"""
+    new_draw_touch = """pub(crate) fn draw_touch(_batch: &mut HudBatch, _atlas: &horizon_client::hud::HudAtlas) {
+    if true {
+        return;
+    }"""
+    assert old_draw_touch in src, "old_draw_touch not found in game/android.rs"
+    src = src.replace(old_draw_touch, new_draw_touch, 1)
 
-    old_touch_controls = """                    if o.settings.controls_hidden {
-                        return Claim::None;
-                    }"""
-    new_touch_controls = """                    if o.settings.controls_hidden || jni::fcl_controls_enabled() {
-                        return Claim::None;
-                    }"""
-    assert old_touch_controls in src, "old_touch_controls not found in game/android.rs"
-    src = src.replace(old_touch_controls, new_touch_controls, 1)
+    old_enabled = """        let enabled = flag(&home, "touchControls", true);"""
+    new_enabled = """        let enabled = false;"""
+    assert old_enabled in src, "old_enabled not found in game/android.rs"
+    src = src.replace(old_enabled, new_enabled, 1)
+
+    old_touch_fn = """    fn touch(&mut self, event_loop: &ActiveEventLoop, id: WindowId, finger: Finger) {"""
+    new_touch_fn = """    fn touch(&mut self, event_loop: &ActiveEventLoop, id: WindowId, finger: Finger) {
+        if true {
+            return;
+        }"""
+    assert old_touch_fn in src, "old_touch_fn not found in game/android.rs"
+    src = src.replace(old_touch_fn, new_touch_fn, 1)
 
     # 2. Fix screen-off -> screen-on black screen: discard dead surface on suspend,
     #    recreate surface on Resized if surface was lost/unconfigured.
@@ -590,7 +609,24 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
     assert old_window_event_fallback in src, "old_window_event_fallback not found in game/android.rs"
     src = src.replace(old_window_event_fallback, new_window_event_fallback, 1)
 
-    # 3. Drain FCL JNI input queue in about_to_wait
+    # 3. Notify FCL GameMenu when cursor mode (in_game vs menu) changes
+    old_was_in_game = """        if in_game != self.was_in_game {
+            self.was_in_game = in_game;
+            if !in_game {
+                self.release_mouse_buttons();
+            }
+        }"""
+    new_was_in_game = """        if in_game != self.was_in_game {
+            self.was_in_game = in_game;
+            jni::notify_cursor_mode(if in_game { 0 } else { 1 });
+            if !in_game {
+                self.release_mouse_buttons();
+            }
+        }"""
+    assert old_was_in_game in src, "old_was_in_game not found in game/android.rs"
+    src = src.replace(old_was_in_game, new_was_in_game, 1)
+
+    # 4. Drain FCL JNI input queue in about_to_wait
     old_apply = """        self.apply_control_events(event_loop);"""
     new_apply = """        self.apply_control_events(event_loop);
         self.apply_fcl_inputs(event_loop);"""
@@ -639,13 +675,50 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                         2 => MouseButton::Middle,
                         _ => continue,
                     };
-                    self.mouse_button(event_loop, btn, pressed);
+                    if self.in_game() {
+                        if let Some(game) = ready(&mut self.app) {
+                            let _ = game.play_mouse(btn, pressed);
+                        }
+                    } else if let Some(id) = self.window().map(|w| w.id()) {
+                        self.app.window_event(
+                            event_loop,
+                            id,
+                            WindowEvent::MouseInput {
+                                device_id: DeviceId::dummy(),
+                                state: if pressed {
+                                    ElementState::Pressed
+                                } else {
+                                    ElementState::Released
+                                },
+                                button: btn,
+                            },
+                        );
+                    }
                 }
                 jni::FclInputEvent::Scroll { lines } => {
                     self.wheel(event_loop, lines);
                 }
+                jni::FclInputEvent::CursorPos { x, y } => {
+                    if !self.in_game()
+                        && let Some(id) = self.window().map(|w| w.id())
+                    {
+                        self.app.window_event(
+                            event_loop,
+                            id,
+                            WindowEvent::CursorMoved {
+                                device_id: DeviceId::dummy(),
+                                position: winit::dpi::PhysicalPosition::new(
+                                    f64::from(x),
+                                    f64::from(y),
+                                ),
+                            },
+                        );
+                    }
+                }
                 jni::FclInputEvent::LookDelta { dx, dy } => {
-                    if let Some(game) = ready(&mut self.app) {
+                    if self.in_game()
+                        && let Some(game) = ready(&mut self.app)
+                    {
                         game.mouse.on_move(
                             0.0,
                             0.0,
@@ -656,25 +729,9 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                         );
                     }
                 }
-                jni::FclInputEvent::Touch { id, phase, x, y } => {
-                    if let Some(win_id) = self.window().map(|w| w.id()) {
-                        let phase = match phase {
-                            0 => TouchPhase::Started,
-                            1 => TouchPhase::Moved,
-                            2 => TouchPhase::Ended,
-                            _ => TouchPhase::Cancelled,
-                        };
-                        let finger = Finger {
-                            device_id: winit::event::DeviceId::dummy(),
-                            phase,
-                            location: winit::dpi::PhysicalPosition::new(
-                                f64::from(x),
-                                f64::from(y),
-                            ),
-                            force: None,
-                            id,
-                        };
-                        self.touch(event_loop, win_id, finger);
+                jni::FclInputEvent::Char { ch } => {
+                    if let Some(game) = ready(&mut self.app) {
+                        game.pad_osk_output(osk::Output::Text(ch.to_string()));
                     }
                 }
             }

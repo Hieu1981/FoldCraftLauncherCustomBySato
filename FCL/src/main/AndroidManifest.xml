@@ -111,7 +111,7 @@
             android:process=":horizon"
             android:resizeableActivity="true"
             android:screenOrientation="sensorLandscape"
-            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:theme="@style/Theme.FoldCraftLauncher"
             android:windowSoftInputMode="adjustNothing|stateHidden">
             <meta-data
                 android:name="android.app.lib_name"

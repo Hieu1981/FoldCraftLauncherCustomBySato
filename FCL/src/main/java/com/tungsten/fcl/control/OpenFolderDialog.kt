@@ -11,6 +11,7 @@ import com.tungsten.fcllibrary.browser.adapter.FileBrowserAdapter
 import com.tungsten.fcllibrary.browser.adapter.FileBrowserListener
 import com.tungsten.fcllibrary.browser.options.LibMode
 import com.tungsten.fcllibrary.browser.options.SortMode
+import android.app.Activity
 import com.tungsten.fcllibrary.component.FCLActivity
 import com.tungsten.fcllibrary.component.dialog.FCLAlertDialog
 import com.tungsten.fcllibrary.component.dialog.FCLDialog
@@ -27,7 +28,7 @@ import com.mio.util.getScreenHeight
 import com.mio.util.getScreenWidth
 
 class OpenFolderDialog(
-    val activity: FCLActivity,
+    val activity: Activity,
     val initialPath: String
 ) : FCLDialog(activity), View.OnClickListener {
     private var internalPath: String = initialPath
@@ -83,10 +84,12 @@ class OpenFolderDialog(
         when (v) {
             binding.closeButton -> dismiss()
             binding.importButton -> {
-                val targetDir = internalPath
-                activity.fileLauncher.launchMultiSelection(targetDir, null) {
-                    if (it == null) return@launchMultiSelection
-                    importFiles(it, targetDir)
+                if (activity is FCLActivity) {
+                    val targetDir = internalPath
+                    activity.fileLauncher.launchMultiSelection(targetDir, null) {
+                        if (it == null) return@launchMultiSelection
+                        importFiles(it, targetDir)
+                    }
                 }
             }
 

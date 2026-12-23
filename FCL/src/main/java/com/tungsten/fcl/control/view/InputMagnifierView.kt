@@ -126,7 +126,7 @@ class InputMagnifierView @JvmOverloads constructor(
     }
 
     fun setup(
-        textureView: TextureView,
+        textureView: TextureView?,
         touchCharInput: TouchCharInput,
         menuSetting: MenuSetting,
     ) {

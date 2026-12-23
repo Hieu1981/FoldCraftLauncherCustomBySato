@@ -47,21 +47,31 @@ public class HorizonActivity extends NativeActivity {
     static native void nativeFclKey(int glfwKeyCode, boolean pressed);
     static native void nativeFclMouseButton(int button, boolean pressed);
     static native void nativeFclScroll(float lines);
+    static native void nativeFclCursorPos(float x, float y);
     static native void nativeFclLookDelta(float dx, float dy);
-    static native void nativeFclControlsMode(boolean enabled);
-    static native void nativeFclTouch(int pointerId, int phase, float x, float y);
+    static native void nativeFclChar(char ch);
+    static native int nativeFclGetFps();
 
     private static final int SAVE_DOCUMENT = 1;
     private static final int OPEN_DOCUMENTS = 2;
 
     private TextSink sink;
-    private FclHorizonOverlay fclOverlay;
+    private com.tungsten.fcl.control.GameMenu gameMenu;
+    private HorizonFclBridge horizonBridge;
     private boolean overlayAttached;
     private String toSave;
     private boolean keyboardShown;
     private SensorEventListener gyroscope;
     private android.media.AudioTrack audioTrack;
     private final Object audioLock = new Object();
+
+    public void onCursorModeChanged(int mode) {
+        runOnUiThread(() -> {
+            if (gameMenu != null) {
+                gameMenu.onCursorModeChange(mode);
+            }
+        });
+    }
 
     public void audioWrite(byte[] pcmBytes, int len) {
         if (len <= 0 || pcmBytes == null) {
@@ -107,9 +117,10 @@ public class HorizonActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
-        if (overlayAttached && fclOverlay != null) {
+        com.tungsten.fclauncher.bridge.FCLBridge.horizonSink = null;
+        if (overlayAttached && gameMenu != null) {
             try {
-                getWindowManager().removeViewImmediate(fclOverlay);
+                getWindowManager().removeViewImmediate(gameMenu.getLayout());
             } catch (Throwable ignored) {
             }
             overlayAttached = false;
@@ -145,6 +156,7 @@ public class HorizonActivity extends NativeActivity {
                 prevHandler.uncaughtException(thread, throwable);
             }
         });
+        com.tungsten.fcllibrary.component.theme.ThemeEngine.getInstance().setupThemeEngine(this);
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -157,12 +169,17 @@ public class HorizonActivity extends NativeActivity {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(lp);
         }
+        com.mio.util.DisplayUtil.updateWindowSize(this);
+        com.tungsten.fclauncher.utils.FCLPath.loadPaths(this);
+        com.tungsten.fclauncher.bridge.FCLBridge.FORCE_RESOLUTION = false;
         sink = new TextSink(this);
         addContentView(sink, new ViewGroup.LayoutParams(1, 1));
         String controllerId = getIntent() != null ? getIntent().getStringExtra("controller") : null;
-        fclOverlay = new FclHorizonOverlay(this, controllerId);
+        horizonBridge = new HorizonFclBridge(this, controllerId);
+        gameMenu = new com.tungsten.fcl.control.GameMenu();
+        gameMenu.setup(this, horizonBridge);
         getWindow().getDecorView().post(() -> {
-            if (isFinishing() || isDestroyed() || overlayAttached) {
+            if (isFinishing() || isDestroyed() || overlayAttached || gameMenu == null) {
                 return;
             }
             try {
@@ -181,9 +198,19 @@ public class HorizonActivity extends NativeActivity {
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
                 }
-                getWindowManager().addView(fclOverlay, params);
+                getWindowManager().addView(gameMenu.getLayout(), params);
                 overlayAttached = true;
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                try {
+                    java.io.File dir = new java.io.File(getFilesDir(), "launcher");
+                    dir.mkdirs();
+                    java.io.StringWriter sw = new java.io.StringWriter();
+                    t.printStackTrace(new java.io.PrintWriter(sw));
+                    try (java.io.FileWriter fw = new java.io.FileWriter(new java.io.File(dir, "last-crash.txt"))) {
+                        fw.write("OVERLAY ERROR: " + sw.toString());
+                    }
+                } catch (Throwable ignored) {
+                }
             }
         });
         if (Build.VERSION.SDK_INT >= 30) {
@@ -207,15 +234,15 @@ public class HorizonActivity extends NativeActivity {
     protected void onResume() {
         super.onResume();
         immersive();
-        if (fclOverlay != null) {
-            fclOverlay.invalidate();
+        if (gameMenu != null) {
+            gameMenu.onResume();
         }
     }
 
     @Override
     protected void onPause() {
-        if (fclOverlay != null) {
-            fclOverlay.releaseAll();
+        if (gameMenu != null) {
+            gameMenu.onPause();
         }
         super.onPause();
     }

@@ -85,12 +85,33 @@ public class FCLBridge {
         this.cleanroomActive = cleanroomActive;
     }
 
-    static {
-        System.loadLibrary("fcl");
-        System.loadLibrary("pojavexec_awt");
+    public interface HorizonSink {
+        void onLookDelta(float dx, float dy);
+        int getFps();
+    }
+
+    private static volatile boolean nativeLoadDisabled = false;
+    private static volatile boolean nativeLoaded = false;
+    public static volatile HorizonSink horizonSink = null;
+
+    public static void disableNativeLoad() {
+        nativeLoadDisabled = true;
+    }
+
+    private static void ensureNativeLoaded() {
+        if (!nativeLoaded && !nativeLoadDisabled) {
+            synchronized (FCLBridge.class) {
+                if (!nativeLoaded && !nativeLoadDisabled) {
+                    System.loadLibrary("fcl");
+                    System.loadLibrary("pojavexec_awt");
+                    nativeLoaded = true;
+                }
+            }
+        }
     }
 
     public FCLBridge() {
+        ensureNativeLoaded();
     }
 
     public static native void nativeClipboardReceived(String data, String mimeTypeSub);
@@ -210,6 +231,10 @@ public class FCLBridge {
      * 换算回游戏坐标，各来源标定不受影响。
      */
     public static void pushEventLookDelta(float x, float y) {
+        if (horizonSink != null) {
+            horizonSink.onLookDelta(x, y);
+            return;
+        }
         if (FORCE_RESOLUTION) {
             x /= FORCE_RESOLUTION_SCALE;
             y /= FORCE_RESOLUTION_SCALE;
@@ -441,6 +466,9 @@ public class FCLBridge {
     }
 
     public static int getFps() {
+        if (horizonSink != null) {
+            return horizonSink.getFps();
+        }
         return CallbackBridge.getFps();
     }
 

@@ -86,7 +86,7 @@ import com.tungsten.fclcore.fakefx.collections.ObservableList;
 import com.tungsten.fclcore.task.Schedulers;
 import com.tungsten.fclcore.util.Logging;
 import com.tungsten.fclcore.util.io.FileUtils;
-import com.tungsten.fcllibrary.component.FCLActivity;
+import android.app.Activity;
 import com.tungsten.fcllibrary.component.dialog.EditDialog;
 import com.tungsten.fcllibrary.component.dialog.FCLAlertDialog;
 import com.tungsten.fcllibrary.component.theme.ThemeEngine;
@@ -113,7 +113,7 @@ import kotlin.Unit;
 public class GameMenu implements MenuCallback, FCLBridgeCallback {
 
     private boolean simulated;
-    private FCLActivity activity;
+    private Activity activity;
     @Nullable
     private FCLBridge fclBridge;
     private FCLInput fclInput;
@@ -168,7 +168,7 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         return menuView;
     }
 
-    public FCLActivity getActivity() {
+    public Activity getActivity() {
         return activity;
     }
 
@@ -818,7 +818,7 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
     }
 
     @Override
-    public void setup(FCLActivity activity, FCLBridge fclBridge) {
+    public void setup(Activity activity, FCLBridge fclBridge) {
         this.activity = activity;
         this.fclBridge = fclBridge;
         this.simulated = fclBridge == null;
@@ -883,8 +883,9 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         cursorView = findViewById(R.id.cursor);
 
         if (!isSimulated()) {
-            inputMagnifier.setup(activity.findViewById(R.id.texture_view), touchCharInput, menuSetting);
-            if (menuSetting.isShowLaunchProgress()) {
+            android.view.TextureView texView = activity.findViewById(R.id.texture_view);
+            inputMagnifier.setup(texView, touchCharInput, menuSetting);
+            if (texView != null && menuSetting.isShowLaunchProgress()) {
                 ImageUtil.loadInto(baseLayout, ThemeEngine.getInstance().getTheme().getBackground(activity));
                 launchProgress.setVisibility(View.VISIBLE);
             }
@@ -958,7 +959,7 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         }
     }
 
-    private void initCursorView(FCLActivity activity) {
+    private void initCursorView(Activity activity) {
         ViewGroup.LayoutParams layoutParams = cursorView.getLayoutParams();
         layoutParams.width = ConvertUtils.dip2px(activity, menuSetting.getMouseSize());
         layoutParams.height = ConvertUtils.dip2px(activity, menuSetting.getMouseSize());
