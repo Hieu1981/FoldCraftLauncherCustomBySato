@@ -102,7 +102,9 @@ public class MultiplayerDialog extends FCLDialog implements View.OnClickListener
                 .setNegativeButton(null)
                 .create();
 
-        Terracotta.initialize(activity);
+        if (activity instanceof com.tungsten.fcllibrary.component.FCLActivity fclActivity) {
+            Terracotta.initialize(fclActivity);
+        }
         Terracotta.setWaiting(context, true);
 
         Objects.requireNonNull(metadataText).setText(String.format(getContext().getString(R.string.terracotta_metadata), Terracotta.getMetadata().getTerracottaVersion(), Terracotta.getMetadata().getEasyTierVersion()));

@@ -1,13 +1,13 @@
 package com.tungsten.fcl.control
 
+import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
-import androidx.appcompat.app.AppCompatActivity
 import com.tungsten.fcl.control.data.QuickInputTexts
 import com.tungsten.fcl.databinding.DialogQuickInputBinding
 import com.tungsten.fcllibrary.component.dialog.FCLDialog
 
-class QuickInputDialog(activity: AppCompatActivity, private val menu: GameMenu) :
+class QuickInputDialog(activity: Activity, private val menu: GameMenu) :
     FCLDialog(activity),
     View.OnClickListener {
     private val binding: DialogQuickInputBinding
