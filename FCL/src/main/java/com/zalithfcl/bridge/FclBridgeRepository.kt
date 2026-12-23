@@ -2150,7 +2150,7 @@ class FclBridgeRepository(private val context: Context) {
         }
         val selectedAcc = Accounts.getSelectedAccount()
         val controllerId = runCatching {
-            val vid = fcl263?.id ?: _selectedVersionId.value
+            val vid = fcl263?.id ?: (_selectedVersionName.value ?: "")
             val verSetting = if (vid.isNotBlank()) runCatching { repo.getVersionSetting(vid) }.getOrNull() else null
             verSetting?.controller?.takeIf { it.isNotBlank() } ?: currentGlobalSetting().controller
         }.getOrNull()
