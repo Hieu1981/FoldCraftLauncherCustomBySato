@@ -36,6 +36,10 @@ import android.window.OnBackInvokedDispatcher;
  */
 public class HorizonActivity extends NativeActivity {
     static {
+        try {
+            android.system.Os.setenv("RUST_MIN_STACK", "16777216", true);
+        } catch (Throwable ignored) {
+        }
         System.loadLibrary("horizon");
     }
 
