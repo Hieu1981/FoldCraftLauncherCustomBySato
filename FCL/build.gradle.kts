@@ -76,7 +76,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.tungsten.fcl.moduibysato"
+        applicationId = "com.tungsten.fcl.custombysato"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1371
@@ -104,10 +104,10 @@ android {
             initWith(getByName("debug"))
             signingConfig = signingConfigs.getByName("FCLDebugKey")
             // 与 FileProvider authority（${applicationId}.provider）保持一致（原 FCLLibrary 模块的 resValue）
-            resValue("string", "file_browser_provider", "com.tungsten.fcl.moduibysato.provider")
+            resValue("string", "file_browser_provider", "com.tungsten.fcl.custombysato.provider")
         }
         configureEach {
-            resValue("string", "file_browser_provider", "com.tungsten.fcl.moduibysato.provider")
+            resValue("string", "file_browser_provider", "com.tungsten.fcl.custombysato.provider")
             resValue("string", "app_version", defaultConfig.versionName.toString())
             resValue("string", "curse_api_key", curseApiKey.toString())
             resValue("string", "oauth_api_key", oauthApiKey.toString())
