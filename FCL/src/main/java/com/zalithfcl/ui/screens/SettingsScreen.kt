@@ -95,6 +95,7 @@ import com.zalithfcl.bridge.RuntimeSettingsSnapshot
 import com.zalithfcl.bridge.UiPreferences
 import com.zalithfcl.bridge.UpdateChannel
 import com.zalithfcl.bridge.UpdateCheckResult
+import com.zalithfcl.ui.i18n.UiI18n
 import com.zalithfcl.ui.i18n.tr
 import com.zalithfcl.ui.theme.ActionMenuSide
 import com.zalithfcl.ui.theme.ColorThemeType
@@ -219,7 +220,7 @@ fun SettingsScreen(
         ) {
             when (selectedTab) {
                 SettingsTab.RENDERER -> {
-                    SettingsSectionCard("Renderer đồ họa (FCL)") {
+                    SettingsSectionCard(tr("Renderer đồ họa (FCL)", "Graphics Renderer (FCL)")) {
                         val selectedRendererObj = renderers.firstOrNull { it.id == settings.rendererId }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             renderers.forEach { r ->
@@ -232,7 +233,7 @@ fun SettingsScreen(
                                         {
                                             Icon(
                                                 Icons.Rounded.Settings,
-                                                contentDescription = "Hỗ trợ tùy chỉnh",
+                                                contentDescription = tr("Hỗ trợ tùy chỉnh", "Configurable"),
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -245,7 +246,7 @@ fun SettingsScreen(
                             val selectedLabel = if (selectedRendererObj.source.isNotBlank()) {
                                 "${selectedRendererObj.name} (${selectedRendererObj.source})"
                             } else {
-                                "${selectedRendererObj.name} (Tích hợp)"
+                                tr("${selectedRendererObj.name} (Tích hợp)", "${selectedRendererObj.name} (Built-in)")
                             }
                             HorizontalDivider()
                             FilledTonalButton(
@@ -254,7 +255,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Cài đặt $selectedLabel")
+                                Text(tr("Cài đặt $selectedLabel", "Configure $selectedLabel"))
                             }
                         }
                         HorizontalDivider()
@@ -266,7 +267,7 @@ fun SettingsScreen(
                                 onClick = { repository.openRendererAdvancedDialog(context) },
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Text("Nâng cao (SFPEW)")
+                                Text(tr("Nâng cao (SFPEW)", "Advanced (SFPEW)"))
                             }
                             OutlinedButton(
                                 onClick = { repository.refreshRenderers(context) },
@@ -274,7 +275,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Làm mới")
+                                Text(tr("Làm mới", "Refresh"))
                             }
                         }
                     }
@@ -291,15 +292,15 @@ fun SettingsScreen(
                         }
                         HorizontalDivider()
                         SettingSwitchRow(
-                            title = "Dùng Vulkan Driver của hệ thống",
-                            subtitle = "Bật nếu GPU hỗ trợ driver gốc tốt hơn Turnip",
+                            title = tr("Dùng Vulkan Driver của hệ thống", "Use system Vulkan driver"),
+                            subtitle = tr("Bật nếu GPU hỗ trợ driver gốc tốt hơn Turnip", "Enable if stock driver works better than Turnip"),
                             checked = settings.vkDriverSystem,
                             onCheckedChange = { onUpdateGlobalSetting { isVKDriverSystem = it } }
                         )
                         HorizontalDivider()
                         SettingSwitchRow(
-                            title = "Bỏ qua kiểm tra tương thích Vulkan",
-                            subtitle = "Khởi chạy trực tiếp không kiểm tra trước",
+                            title = tr("Bỏ qua kiểm tra tương thích Vulkan", "Skip Vulkan compatibility check"),
+                            subtitle = tr("Khởi chạy trực tiếp không kiểm tra trước", "Launch directly without pre-check"),
                             checked = settings.notCheckVulkan,
                             onCheckedChange = { onUpdateGlobalSetting { isNotCheckVulkan = it } }
                         )
@@ -320,7 +321,7 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 if (checkingVulkan) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                else Text("Kiểm tra Vulkan")
+                                else Text(tr("Kiểm tra Vulkan", "Check Vulkan"))
                             }
                             vulkanCheckResult?.let { res ->
                                 Text(res, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -342,10 +343,10 @@ fun SettingsScreen(
                 }
 
                 SettingsTab.GAME -> {
-                    SettingsSectionCard("Bộ nhớ RAM JVM") {
+                    SettingsSectionCard(tr("Bộ nhớ RAM JVM", "JVM Memory (RAM)")) {
                         SettingSwitchRow(
-                            title = "Tự động phân bổ RAM",
-                            subtitle = "Để FCL tự chọn mức RAM an toàn cho máy",
+                            title = tr("Tự động phân bổ RAM", "Auto memory allocation"),
+                            subtitle = tr("Để FCL tự chọn mức RAM an toàn cho máy", "Let FCL pick a safe RAM size"),
                             checked = settings.autoMemory,
                             onCheckedChange = { onUpdateGlobalSetting { isAutoMemory = it } }
                         )
@@ -353,7 +354,7 @@ fun SettingsScreen(
                             (settings.maxMemoryMb.toFloat() / settings.totalMemoryMb.toFloat()).coerceIn(0f, 1f)
                         } else 0.5f
                         Text(
-                            "RAM tối đa: ${settings.maxMemoryMb} MB / Tổng ${settings.totalMemoryMb} MB",
+                            tr("RAM tối đa: ${settings.maxMemoryMb} MB / Tổng ${settings.totalMemoryMb} MB", "Max RAM: ${settings.maxMemoryMb} MB / Total ${settings.totalMemoryMb} MB"),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -371,8 +372,8 @@ fun SettingsScreen(
                             HorizontalDivider()
                             val minEnabled = settings.minMemoryMb > 0
                             SettingSwitchRow(
-                                title = "Đặt RAM tối thiểu (Xms)",
-                                subtitle = if (minEnabled) "${settings.minMemoryMb} MB" else "Không đặt cố định",
+                                title = tr("Đặt RAM tối thiểu (Xms)", "Set minimum RAM (Xms)"),
+                                subtitle = if (minEnabled) "${settings.minMemoryMb} MB" else tr("Không đặt cố định", "Not fixed"),
                                 checked = minEnabled,
                                 onCheckedChange = { on ->
                                     onUpdateGlobalSetting { minMemory = if (on) (settings.maxMemoryMb / 2).coerceAtLeast(256) else null }
@@ -389,12 +390,12 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSectionCard("Phiên bản Java mặc định") {
+                    SettingsSectionCard(tr("Phiên bản Java mặc định", "Default Java Runtime")) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
                                 selected = settings.javaName == "Auto",
                                 onClick = { onUpdateGlobalSetting { java = "Auto" } },
-                                label = { Text("Auto (Khuyên dùng)") }
+                                label = { Text(tr("Auto (Khuyên dùng)", "Auto (Recommended)")) }
                             )
                             javaVersions.filter { !it.name.equals("Auto", ignoreCase = true) }.forEach { jv ->
                                 FilterChip(
@@ -406,17 +407,17 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSectionCard("Tham số & Kết nối nhanh") {
+                    SettingsSectionCard(tr("Tham số & Kết nối nhanh", "Arguments & Quick Connect")) {
                         SettingSwitchRow(
-                            title = "Cách ly thư mục phiên bản",
-                            subtitle = "Mỗi bản MC có mods/saves/config riêng biệt",
+                            title = tr("Cách ly thư mục phiên bản", "Isolate version directory"),
+                            subtitle = tr("Mỗi bản MC có mods/saves/config riêng biệt", "Separate mods/saves/config per version"),
                             checked = settings.isolateGameDir,
                             onCheckedChange = { onUpdateGlobalSetting { isIsolateGameDir = it } }
                         )
                         OutlinedTextField(
                             value = serverIpDraft,
                             onValueChange = { serverIpDraft = it; onUpdateGlobalSetting { serverIp = it } },
-                            label = { Text("Tự động vào Server (IP:Port)") },
+                            label = { Text(tr("Tự động vào Server (IP:Port)", "Auto-join server (IP:Port)")) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)
@@ -424,7 +425,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = javaArgsDraft,
                             onValueChange = { javaArgsDraft = it; onUpdateGlobalSetting { javaArgs = it } },
-                            label = { Text("JVM Arguments tùy chỉnh") },
+                            label = { Text(tr("JVM Arguments tùy chỉnh", "Custom JVM Arguments")) },
                             placeholder = { Text("-XX:+UseG1GC ...") },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)
@@ -432,7 +433,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = mcArgsDraft,
                             onValueChange = { mcArgsDraft = it; onUpdateGlobalSetting { minecraftArgs = it } },
-                            label = { Text("Minecraft Arguments tùy chỉnh") },
+                            label = { Text(tr("Minecraft Arguments tùy chỉnh", "Custom Minecraft Arguments")) },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)
                         )
@@ -440,9 +441,9 @@ fun SettingsScreen(
                 }
 
                 SettingsTab.CONTROL -> {
-                    SettingsSectionCard("Bố cục điều khiển (FCL Native)") {
+                    SettingsSectionCard(tr("Bố cục điều khiển (FCL Native)", "Control Layouts (FCL Native)")) {
                         Text(
-                            "Giữ 100% FPS trong game nhờ chạy trực tiếp trên lớp View/Canvas nguyên bản của Fold Craft Launcher.",
+                            tr("Giữ 100% FPS trong game nhờ chạy trực tiếp trên lớp View/Canvas nguyên bản của Fold Craft Launcher.", "Keeps full in-game FPS by running on Fold Craft Launcher's native View/Canvas overlay."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -458,13 +459,13 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Button(onClick = onOpenControllerEditor, shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Rounded.Gamepad, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("  Mở trình chỉnh sửa nút bấm ảo")
+                            Text(tr("  Mở trình chỉnh sửa nút bấm ảo", "  Open Control Layout Editor"))
                         }
                     }
 
-                    SettingsSectionCard("Tùy chọn nhập liệu & Con trỏ FCL") {
+                    SettingsSectionCard(tr("Tùy chọn nhập liệu & Con trỏ FCL", "Input & Cursor Options")) {
                         Text(
-                            "Độ rung khi nhấn nút ảo: ${uiPrefs.vibrationDuration} ms",
+                            tr("Độ rung khi nhấn nút ảo: ${uiPrefs.vibrationDuration} ms", "Button vibration: ${uiPrefs.vibrationDuration} ms"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -475,15 +476,15 @@ fun SettingsScreen(
                         )
                         HorizontalDivider()
                         SettingSwitchRow(
-                            title = "Tắt nhập liệu toàn màn hình (IME)",
-                            subtitle = "Dành cho mod TouchController hoặc một số máy lỗi bàn phím ảo",
+                            title = tr("Tắt nhập liệu toàn màn hình (IME)", "Disable fullscreen IME"),
+                            subtitle = tr("Dành cho mod TouchController hoặc một số máy lỗi bàn phím ảo", "For TouchController mod or devices with IME issues"),
                             checked = uiPrefs.disableFullscreenInput,
                             onCheckedChange = { onUpdateUiPrefs { p -> p.copy(disableFullscreenInput = it) } }
                         )
                         HorizontalDivider()
                         SettingSwitchRow(
-                            title = "Cho phép chụp ảnh màn hình trong game",
-                            subtitle = "Tắt cờ bảo vệ cửa sổ khi đang chơi",
+                            title = tr("Cho phép chụp ảnh màn hình trong game", "Allow in-game screenshots"),
+                            subtitle = tr("Tắt cờ bảo vệ cửa sổ khi đang chơi", "Disables FLAG_SECURE while playing"),
                             checked = uiPrefs.allowScreenshots,
                             onCheckedChange = { onUpdateUiPrefs { p -> p.copy(allowScreenshots = it) } }
                         )
@@ -494,7 +495,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Rounded.Mouse, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                if (hasCursor) "Đang dùng con trỏ tùy chỉnh" else "Đang dùng con trỏ mặc định",
+                                if (hasCursor) tr("Đang dùng con trỏ tùy chỉnh", "Using custom cursor") else tr("Đang dùng con trỏ mặc định", "Using default cursor"),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -503,7 +504,7 @@ fun SettingsScreen(
                                 FilledTonalButton(
                                     onClick = { repository.pickCustomCursor(act) { hasCursor = repository.hasCustomCursor() } },
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("Chọn PNG/GIF") }
+                                ) { Text(tr("Chọn PNG/GIF", "Pick PNG/GIF")) }
                             }
                             if (hasCursor) {
                                 OutlinedButton(
@@ -512,17 +513,17 @@ fun SettingsScreen(
                                         hasCursor = repository.hasCustomCursor()
                                     },
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("Mặc định") }
+                                ) { Text(tr("Mặc định", "Default")) }
                             }
                         }
                     }
                 }
 
                 SettingsTab.LAUNCHER -> {
-                    SettingsSectionCard("Hình nền, Video nền & Độ mờ") {
+                    SettingsSectionCard(tr("Hình nền, Video nền & Độ mờ", "Background, Video & Blur")) {
                         val act = context as? FCLActivity
                         Text(
-                            "Ưu tiên phát video nền nếu có; nếu không sẽ dùng ảnh nền theo chế độ Sáng/Tối. Video tự tạm dừng khi vào game.",
+                            tr("Ưu tiên phát video nền nếu có; nếu không sẽ dùng ảnh nền theo chế độ Sáng/Tối. Video tự tạm dừng khi vào game.", "Plays video background if set; otherwise uses light/dark wallpaper. Pauses automatically in-game."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -534,7 +535,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text(
-                                if (hasLightBg) "Ảnh nền sáng: Đã đặt" else "Ảnh nền sáng: Mặc định",
+                                if (hasLightBg) tr("Ảnh nền sáng: Đã đặt", "Light wallpaper: Custom") else tr("Ảnh nền sáng: Mặc định", "Light wallpaper: Default"),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -542,13 +543,13 @@ fun SettingsScreen(
                                 FilledTonalButton(
                                     onClick = { repository.pickBackgroundImage(act, isDark = false) },
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("Chọn") }
+                                ) { Text(tr("Chọn", "Choose")) }
                             }
                             if (hasLightBg) {
                                 OutlinedButton(
                                     onClick = { repository.clearBackgroundImage(isDark = false) },
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("Xóa") }
+                                ) { Text(tr("Xóa", "Clear")) }
                             }
                         }
                         // Dark Background
@@ -559,7 +560,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Text(
-                                if (hasDarkBg) "Ảnh nền tối: Đã đặt" else "Ảnh nền tối: Mặc định",
+                                if (hasDarkBg) tr("Ảnh nền tối: Đã đặt", "Dark wallpaper: Custom") else tr("Ảnh nền tối: Mặc định", "Dark wallpaper: Default"),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -567,13 +568,13 @@ fun SettingsScreen(
                                 FilledTonalButton(
                                     onClick = { repository.pickBackgroundImage(act, isDark = true) },
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("Chọn") }
+                                ) { Text(tr("Chọn", "Choose")) }
                             }
                             if (hasDarkBg) {
                                 OutlinedButton(
                                     onClick = { repository.clearBackgroundImage(isDark = true) },
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("Xóa") }
+                                ) { Text(tr("Xóa", "Clear")) }
                             }
                         }
                         // Video Live Background
@@ -584,7 +585,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                             Text(
-                                if (hasVideoBg) "Video nền (mp4/mkv/webm): Đã đặt" else "Video nền: Chưa đặt",
+                                if (hasVideoBg) tr("Video nền (mp4/mkv/webm): Đã đặt", "Video background (mp4/mkv/webm): Set") else tr("Video nền: Chưa đặt", "Video background: None"),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -592,43 +593,43 @@ fun SettingsScreen(
                                 FilledTonalButton(
                                     onClick = { repository.pickBackgroundVideo(act) },
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("Chọn") }
+                                ) { Text(tr("Chọn", "Choose")) }
                             }
                             if (hasVideoBg) {
                                 OutlinedButton(
                                     onClick = { repository.clearBackgroundVideo() },
                                     shape = RoundedCornerShape(12.dp)
-                                ) { Text("Xóa") }
+                                ) { Text(tr("Xóa", "Clear")) }
                             }
                         }
                         HorizontalDivider()
                         if (hasVideoBg) {
-                            Text("Âm lượng video nền: ${uiPrefs.videoBackgroundVolume}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(tr("Âm lượng video nền: ${uiPrefs.videoBackgroundVolume}%", "Video volume: ${uiPrefs.videoBackgroundVolume}%"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Slider(
                                 value = uiPrefs.videoBackgroundVolume.toFloat().coerceIn(0f, 100f),
                                 onValueChange = { v -> onUpdateUiPrefs { it.copy(videoBackgroundVolume = v.roundToInt()) } },
                                 valueRange = 0f..100f
                             )
                         }
-                        Text("Độ mờ lớp phủ nền (Opacity): ${uiPrefs.backgroundOpacity}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Độ mờ lớp phủ nền (Opacity): ${uiPrefs.backgroundOpacity}%", "Background overlay opacity: ${uiPrefs.backgroundOpacity}%"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Slider(
                             value = uiPrefs.backgroundOpacity.toFloat().coerceIn(0f, 100f),
                             onValueChange = { v -> onUpdateUiPrefs { it.copy(backgroundOpacity = v.roundToInt()) } },
                             valueRange = 0f..100f
                         )
-                        Text("Độ mờ nhòe ảnh/video nền (Blur): ${uiPrefs.backgroundBlur} dp", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Độ mờ nhòe ảnh/video nền (Blur): ${uiPrefs.backgroundBlur} dp", "Background blur: ${uiPrefs.backgroundBlur} dp"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Slider(
                             value = uiPrefs.backgroundBlur.toFloat().coerceIn(0f, 25f),
                             onValueChange = { v -> onUpdateUiPrefs { it.copy(backgroundBlur = v.roundToInt()) } },
                             valueRange = 0f..25f
                         )
-                        Text("Độ đậm thẻ giao diện (Card Alpha): ${uiPrefs.cardOpacity}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Độ đậm thẻ giao diện (Card Alpha): ${uiPrefs.cardOpacity}%", "Card opacity: ${uiPrefs.cardOpacity}%"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Slider(
                             value = uiPrefs.cardOpacity.toFloat().coerceIn(20f, 100f),
                             onValueChange = { v -> onUpdateUiPrefs { it.copy(cardOpacity = v.roundToInt()) } },
                             valueRange = 20f..100f
                         )
-                        Text("Tốc độ hiệu ứng FCL: ${uiPrefs.animationSpeed}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Tốc độ hiệu ứng FCL: ${uiPrefs.animationSpeed}", "Animation speed: ${uiPrefs.animationSpeed}"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Slider(
                             value = uiPrefs.animationSpeed.toFloat().coerceIn(0f, 10f),
                             onValueChange = { v -> onUpdateUiPrefs { it.copy(animationSpeed = v.roundToInt()) } },
@@ -637,7 +638,7 @@ fun SettingsScreen(
                         )
                     }
 
-                    SettingsSectionCard("Bảng màu Fold Craft Launcher") {
+                    SettingsSectionCard(tr("Bảng màu Fold Craft Launcher", "Color Theme")) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ColorThemeType.entries.forEach { theme ->
                                 val swatch = primaryDark.pick(theme)
@@ -659,40 +660,40 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSectionCard("Màn hình, Phần khuyết (Notch) & Hành vi") {
+                    SettingsSectionCard(tr("Màn hình, Phần khuyết (Notch) & Hành vi", "Display, Cutout & Behavior")) {
                         SettingSwitchRow(
-                            title = "Bỏ qua phần khuyết màn hình (Tràn viền)",
-                            subtitle = "Xóa viền đen cạnh camera nốt ruồi / tai thỏ (áp dụng cả khi vào game)",
+                            title = tr("Bỏ qua phần khuyết màn hình (Tràn viền)", "Ignore display cutout (Fullscreen)"),
+                            subtitle = tr("Xóa viền đen cạnh camera nốt ruồi / tai thỏ (áp dụng cả khi vào game)", "Removes black bars around camera cutout"),
                             checked = uiPrefs.ignoreCutout,
                             onCheckedChange = { onUpdateUiPrefs { p -> p.copy(ignoreCutout = it) } }
                         )
                         if (uiPrefs.ignoreCutout) {
                             HorizontalDivider()
                             SettingSwitchRow(
-                                title = "Chừa lề an toàn tránh camera",
-                                subtitle = "Đẩy nội dung vào trong nếu nút bị nốt ruồi che mất",
+                                title = tr("Chừa lề an toàn tránh camera", "Safe padding for cutout"),
+                                subtitle = tr("Đẩy nội dung vào trong nếu nút bị nốt ruồi che mất", "Shifts content inward away from camera cutout"),
                                 checked = uiPrefs.padForCutout,
                                 onCheckedChange = { onUpdateUiPrefs { p -> p.copy(padForCutout = it) } }
                             )
                         }
                         HorizontalDivider()
                         SettingSwitchRow(
-                            title = "Theo giao diện hệ thống",
-                            subtitle = "Tự chuyển Sáng / Tối theo Android",
+                            title = tr("Theo giao diện hệ thống", "Follow system theme"),
+                            subtitle = tr("Tự chuyển Sáng / Tối theo Android", "Switches Light / Dark automatically with Android"),
                             checked = uiPrefs.followSystemTheme,
                             onCheckedChange = { onUpdateUiPrefs { p -> p.copy(followSystemTheme = it) } }
                         )
                         if (!uiPrefs.followSystemTheme) {
                             HorizontalDivider()
                             SettingSwitchRow(
-                                title = "Chế độ tối (Dark Mode)",
-                                subtitle = "Tông tối kiểu Zalith 2",
+                                title = tr("Chế độ tối (Dark Mode)", "Dark Mode"),
+                                subtitle = tr("Tông tối kiểu Zalith 2", "Zalith 2 dark style"),
                                 checked = uiPrefs.darkTheme,
                                 onCheckedChange = { onUpdateUiPrefs { p -> p.copy(darkTheme = it) } }
                             )
                         }
                         HorizontalDivider()
-                        Text("Vị trí thanh ActionMenu (Trang chủ)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Vị trí thanh ActionMenu (Trang chủ)", "Action menu side (Home)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             ActionMenuSide.entries.forEach { side ->
                                 FilterChip(
@@ -704,15 +705,15 @@ fun SettingsScreen(
                         }
                         HorizontalDivider()
                         SettingSwitchRow(
-                            title = "Tự đóng launcher sau khi vào game",
-                            subtitle = "Giải phóng RAM nền khi chơi Minecraft",
+                            title = tr("Tự đóng launcher sau khi vào game", "Auto-exit launcher after launch"),
+                            subtitle = tr("Giải phóng RAM nền khi chơi Minecraft", "Frees background RAM while playing"),
                             checked = uiPrefs.autoExitLauncher,
                             onCheckedChange = { onUpdateUiPrefs { p -> p.copy(autoExitLauncher = it) } }
                         )
                     }
 
-                    SettingsSectionCard("Tỉ lệ & Ngôn ngữ FCL (khởi động lại app để áp dụng)") {
-                        Text("Tỉ lệ giao diện (UiScale)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    SettingsSectionCard(tr("Tỉ lệ & Ngôn ngữ FCL (khởi động lại app để áp dụng)", "UI Scale & Language")) {
+                        Text(tr("Tỉ lệ giao diện (UiScale)", "UI Scale"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             UiScale.SCALES.forEach { sc ->
                                 FilterChip(
@@ -753,8 +754,8 @@ fun SettingsScreen(
                 }
 
                 SettingsTab.FCL_DOWNLOAD -> {
-                    SettingsSectionCard("Nguồn tải FCL (HMCL Core)") {
-                        Text("Nguồn danh sách phiên bản", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    SettingsSectionCard(tr("Nguồn tải FCL (HMCL Core)", "Download Sources (HMCL Core)")) {
+                        Text(tr("Nguồn danh sách phiên bản", "Version list source"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             DownloadSource.entries.forEach { src ->
                                 FilterChip(
@@ -765,7 +766,7 @@ fun SettingsScreen(
                             }
                         }
                         HorizontalDivider()
-                        Text("Nguồn tải tệp game / thư viện", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Nguồn tải tệp game / thư viện", "Assets / libraries source"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             DownloadSource.entries.forEach { src ->
                                 FilterChip(
@@ -777,13 +778,13 @@ fun SettingsScreen(
                         }
                         HorizontalDivider()
                         SettingSwitchRow(
-                            title = "Tự động số luồng tải",
-                            subtitle = "Mặc định FCL tự tối ưu theo tốc độ mạng",
+                            title = tr("Tự động số luồng tải", "Auto download threads"),
+                            subtitle = tr("Mặc định FCL tự tối ưu theo tốc độ mạng", "Automatically tunes threads for your network"),
                             checked = downloadSettings.autoDownloadThreads,
                             onCheckedChange = { onUpdateDownloadSettings(null, null, it, null) }
                         )
                         if (!downloadSettings.autoDownloadThreads) {
-                            Text("Số luồng tải: ${downloadSettings.downloadThreads}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(tr("Số luồng tải: ${downloadSettings.downloadThreads}", "Download threads: ${downloadSettings.downloadThreads}"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             Slider(
                                 value = downloadSettings.downloadThreads.toFloat().coerceIn(4f, 128f),
                                 onValueChange = { onUpdateDownloadSettings(null, null, null, it.roundToInt()) },
@@ -792,9 +793,9 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSectionCard("Đường dẫn thư mục game tùy chỉnh (Profiles)") {
+                    SettingsSectionCard(tr("Đường dẫn thư mục game tùy chỉnh (Profiles)", "Custom Game Directories (Profiles)")) {
                         Text(
-                            "Bạn có thể thêm, sửa hoặc chọn bất kỳ thư mục .minecraft nào trên bộ nhớ máy (kể cả thư mục Zalith2 hoặc FCL cũ).",
+                            tr("Bạn có thể thêm, sửa hoặc chọn bất kỳ thư mục .minecraft nào trên bộ nhớ máy (kể cả thư mục Zalith2 hoặc FCL cũ).", "Add, edit, or select any .minecraft folder on storage."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -816,7 +817,7 @@ fun SettingsScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        if (p.isSelected) "${p.name} (Đang dùng)" else p.name,
+                                        if (p.isSelected) "${p.name} ${tr("(Đang dùng)", "(Active)")}" else p.name,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = if (p.isSelected) FontWeight.Bold else FontWeight.Normal,
                                         color = if (p.isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -828,11 +829,11 @@ fun SettingsScreen(
                                     profileNameDraft = p.name
                                     profilePathDraft = p.gameDir
                                 }) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Sửa đường dẫn", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Edit, contentDescription = tr("Sửa đường dẫn", "Edit path"), modifier = Modifier.size(18.dp))
                                 }
                                 if (profiles.size > 1) {
                                     IconButton(onClick = { repository.removeProfile(p.raw) }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Xóa Profile", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa Profile", "Delete profile"), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -847,47 +848,47 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(" Thêm thư mục game tùy chỉnh")
+                            Text(tr(" Thêm thư mục game tùy chỉnh", " Add custom game directory"))
                         }
                     }
                 }
 
                 SettingsTab.FCL_CHECKS -> {
-                    SettingsSectionCard("Kiểm tra trước khi khởi chạy (FCL)") {
-                        SettingSwitchRow("Bỏ qua kiểm tra tệp game", "Vào game nhanh hơn khi đã đủ assets/libraries", settings.notCheckGame) { onUpdateGlobalSetting { isNotCheckGame = it } }
+                    SettingsSectionCard(tr("Kiểm tra trước khi khởi chạy (FCL)", "Pre-launch Checks (FCL)")) {
+                        SettingSwitchRow(tr("Bỏ qua kiểm tra tệp game", "Skip game file check"), tr("Vào game nhanh hơn khi đã đủ assets/libraries", "Faster launch when assets/libs are complete"), settings.notCheckGame) { onUpdateGlobalSetting { isNotCheckGame = it } }
                         HorizontalDivider()
-                        SettingSwitchRow("Bỏ qua kiểm tra JVM", "Không cảnh báo phiên bản Java không khớp", settings.notCheckJVM) { onUpdateGlobalSetting { isNotCheckJVM = it } }
+                        SettingSwitchRow(tr("Bỏ qua kiểm tra JVM", "Skip JVM check"), tr("Không cảnh báo phiên bản Java không khớp", "Ignore Java version mismatch warnings"), settings.notCheckJVM) { onUpdateGlobalSetting { isNotCheckJVM = it } }
                         HorizontalDivider()
-                        SettingSwitchRow("Bỏ qua kiểm tra Mod", "Tắt cảnh báo xung đột Mod của FCL", settings.notCheckMod) { onUpdateGlobalSetting { isNotCheckMod = it } }
+                        SettingSwitchRow(tr("Bỏ qua kiểm tra Mod", "Skip mod check"), tr("Tắt cảnh báo xung đột Mod của FCL", "Disable FCL mod conflict warnings"), settings.notCheckMod) { onUpdateGlobalSetting { isNotCheckMod = it } }
                         HorizontalDivider()
-                        SettingSwitchRow("Bỏ qua khôi phục Modpack", "Không tự khôi phục file modpack bị thiếu", settings.notRestoreModpack) { onUpdateGlobalSetting { isNotRestoreModpack = it } }
+                        SettingSwitchRow(tr("Bỏ qua khôi phục Modpack", "Skip modpack restore"), tr("Không tự khôi phục file modpack bị thiếu", "Do not restore missing modpack files"), settings.notRestoreModpack) { onUpdateGlobalSetting { isNotRestoreModpack = it } }
                         HorizontalDivider()
-                        SettingSwitchRow("Bật log debug chi tiết", "Ghi log sâu hơn để chẩn đoán lỗi", settings.debugLog) { onUpdateGlobalSetting { isDebugLog = it } }
+                        SettingSwitchRow(tr("Bật log debug chi tiết", "Enable debug logging"), tr("Ghi log sâu hơn để chẩn đoán lỗi", "Writes verbose logs for troubleshooting"), settings.debugLog) { onUpdateGlobalSetting { isDebugLog = it } }
                         HorizontalDivider()
                         SettingSwitchRow(
-                            title = "Tắt mô hình Skin 3D",
-                            subtitle = "Giảm tải GPU/CPU trên máy yếu (closeSkinModel)",
+                            title = tr("Tắt mô hình Skin 3D", "Disable 3D skin preview"),
+                            subtitle = tr("Giảm tải GPU/CPU trên máy yếu (closeSkinModel)", "Reduces GPU/CPU usage on low-end devices"),
                             checked = uiPrefs.closeSkinModel,
                             onCheckedChange = { onUpdateUiPrefs { p -> p.copy(closeSkinModel = it) } }
                         )
                     }
 
-                    SettingsSectionCard("Bảo trì, Log & Cập nhật FCL") {
+                    SettingsSectionCard(tr("Bảo trì, Log & Cập nhật FCL", "Maintenance, Logs & Updates")) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(onClick = onOpenLogs, shape = RoundedCornerShape(14.dp)) {
                                 Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(" Xem Log Game")
                             }
                             FilledTonalButton(onClick = { repository.exportLauncherLog() }, shape = RoundedCornerShape(14.dp)) {
-                                Text("Xuất Log Launcher")
+                                Text(tr("Xuất Log Launcher", "Export Launcher Log"))
                             }
                             FilledTonalButton(onClick = { repository.clearModCache() }, shape = RoundedCornerShape(14.dp)) {
                                 Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" Xóa cache Mod")
+                                Text(tr(" Xóa cache Mod", " Clear Mod Cache"))
                             }
                             FilledTonalButton(onClick = onOpenShell, shape = RoundedCornerShape(14.dp)) {
                                 Icon(Icons.Rounded.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" Mở Shell FCL")
+                                Text(tr(" Mở Shell FCL", " Open FCL Shell"))
                             }
                             Button(
                                 enabled = checkingChannel == null,
@@ -908,16 +909,16 @@ fun SettingsScreen(
                             ) {
                                 if (checkingChannel == UpdateChannel.CUSTOM_MOD) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                                 else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" Kiểm tra cập nhật thủ công")
+                                Text(tr(" Kiểm tra cập nhật thủ công", " Check for updates"))
                             }
                             OutlinedButton(onClick = { repository.showChangelog() }, shape = RoundedCornerShape(14.dp)) {
                                 Text("Xem Changelog FCL")
                             }
                         }
                         HorizontalDivider()
-                        Text("Sao lưu & Khôi phục cài đặt FCL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Sao lưu & Khôi phục cài đặt FCL", "Backup & Restore FCL Settings"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Xuất/nhập toàn bộ cài đặt giao diện, ngôn ngữ, Horizon và config.json dưới dạng tệp .json.",
+                            tr("Xuất/nhập toàn bộ cài đặt giao diện, ngôn ngữ, Horizon và config.json dưới dạng tệp .json.", "Export/import UI, language, Horizon, and config.json settings as .json."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -929,10 +930,10 @@ fun SettingsScreen(
                                 val json = repository.buildSettingsBackupJson()
                                 context.contentResolver.openOutputStream(uri)?.use { out ->
                                     out.write(json.toByteArray(Charsets.UTF_8))
-                                } ?: error("Không thể ghi tệp")
-                                android.widget.Toast.makeText(context, "Đã xuất bản sao lưu cài đặt", android.widget.Toast.LENGTH_SHORT).show()
+                                } ?: error(UiI18n.tr("Không thể ghi tệp", "Cannot write file"))
+                                android.widget.Toast.makeText(context, UiI18n.tr("Đã xuất bản sao lưu cài đặt", "Settings backup exported"), android.widget.Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                android.widget.Toast.makeText(context, "Lỗi xuất cài đặt: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                                android.widget.Toast.makeText(context, UiI18n.tr("Lỗi xuất cài đặt: ${err.message}", "Export failed: ${err.message}"), android.widget.Toast.LENGTH_LONG).show()
                             }
                         }
                         val importSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -941,16 +942,16 @@ fun SettingsScreen(
                             if (uri == null) return@rememberLauncherForActivityResult
                             runCatching {
                                 val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                                    ?: error("Không thể đọc tệp")
+                                    ?: error(UiI18n.tr("Không thể đọc tệp", "Cannot read file"))
                                 val res = repository.restoreSettingsBackupJson(json)
                                 res.onSuccess { count ->
-                                    android.widget.Toast.makeText(context, "Đã khôi phục $count mục cài đặt", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, UiI18n.tr("Đã khôi phục $count mục cài đặt", "Restored $count setting items"), android.widget.Toast.LENGTH_SHORT).show()
                                     (context as? android.app.Activity)?.recreate()
                                 }.onFailure { err ->
-                                    android.widget.Toast.makeText(context, "Lỗi nhập cài đặt: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                                    android.widget.Toast.makeText(context, UiI18n.tr("Lỗi nhập cài đặt: ${err.message}", "Import failed: ${err.message}"), android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }.onFailure { err ->
-                                android.widget.Toast.makeText(context, "Lỗi đọc tệp: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                                android.widget.Toast.makeText(context, UiI18n.tr("Lỗi đọc tệp: ${err.message}", "File read error: ${err.message}"), android.widget.Toast.LENGTH_LONG).show()
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -958,20 +959,20 @@ fun SettingsScreen(
                                 onClick = { exportSettingsLauncher.launch("fcl-settings-backup.json") },
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text("Xuất cài đặt (.json)")
+                                Text(tr("Xuất cài đặt (.json)", "Export settings (.json)"))
                             }
                             OutlinedButton(
                                 onClick = { importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text("Nhập cài đặt (.json)")
+                                Text(tr("Nhập cài đặt (.json)", "Import settings (.json)"))
                             }
                         }
                     }
                 }
 
                 SettingsTab.FCL_PLUGINS -> {
-                    SettingsSectionCard("Java Runtimes đã cài (${javaVersions.size})") {
+                    SettingsSectionCard(tr("Java Runtimes đã cài (${javaVersions.size})", "Installed Java Runtimes (${javaVersions.size})")) {
                         javaVersions.forEach { jv ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -984,7 +985,7 @@ fun SettingsScreen(
                                 }
                                 if (jv.name != "Auto") {
                                     IconButton(onClick = { onRemoveJava(jv.name) }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Xóa Java", tint = MaterialTheme.colorScheme.error)
+                                        Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa Java", "Delete Java"), tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
@@ -995,11 +996,11 @@ fun SettingsScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             FilledTonalButton(onClick = onRefreshPlugins, shape = RoundedCornerShape(12.dp)) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(" Quét lại")
+                                Text(tr(" Quét lại", " Rescan"))
                             }
                         }
                         if (plugins.isEmpty()) {
-                            Text("Chưa cài plugin Renderer/Driver ngoài nào.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Chưa cài plugin Renderer/Driver ngoài nào.", "No external Renderer/Driver plugins installed."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
                             plugins.forEach { p ->
                                 val configurable = p.enabled && repository.hasPluginConfig(p.packageName)
@@ -1013,7 +1014,7 @@ fun SettingsScreen(
                                     }
                                     if (configurable) {
                                         IconButton(onClick = { repository.openPluginConfigDialog(context, p.packageName, p.label) }) {
-                                            Icon(Icons.Rounded.Settings, contentDescription = "Cài đặt ${p.label}", tint = MaterialTheme.colorScheme.primary)
+                                            Icon(Icons.Rounded.Settings, contentDescription = tr("Cài đặt ${p.label}", "Configure ${p.label}"), tint = MaterialTheme.colorScheme.primary)
                                         }
                                     }
                                     Switch(checked = p.enabled, onCheckedChange = { onSetPluginEnabled(p.packageName, it) })
@@ -1051,13 +1052,13 @@ fun SettingsScreen(
                 showAddProfileDialog = false
                 editProfileTarget = null
             },
-            title = { Text(if (editing != null) "Sửa thư mục game" else "Thêm thư mục game tùy chỉnh") },
+            title = { Text(if (editing != null) tr("Sửa thư mục game", "Edit game directory") else tr("Thêm thư mục game tùy chỉnh", "Add custom game directory")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = profileNameDraft,
                         onValueChange = { profileNameDraft = it },
-                        label = { Text("Tên Profile") },
+                        label = { Text(tr("Tên Profile", "Profile name")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)
@@ -1069,7 +1070,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = profilePathDraft,
                             onValueChange = { profilePathDraft = it },
-                            label = { Text("Đường dẫn .minecraft") },
+                            label = { Text(tr("Đường dẫn .minecraft", ".minecraft path")) },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp)
@@ -1082,13 +1083,13 @@ fun SettingsScreen(
                                     } else picked
                                 }
                             }) {
-                                Icon(Icons.Rounded.Folder, contentDescription = "Chọn thư mục")
+                                Icon(Icons.Rounded.Folder, contentDescription = tr("Chọn thư mục", "Pick folder"))
                             }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TextButton(onClick = { profilePathDraft = "/storage/emulated/0/FCL/.minecraft" }) {
-                            Text("FCL cũ")
+                            Text(tr("FCL cũ", "Legacy FCL"))
                         }
                     }
                 }
@@ -1104,24 +1105,24 @@ fun SettingsScreen(
                         showAddProfileDialog = false
                         editProfileTarget = null
                     }
-                }) { Text(if (editing != null) "Lưu" else "Thêm") }
+                }) { Text(if (editing != null) tr("Lưu", "Save") else tr("Thêm", "Add")) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showAddProfileDialog = false
                     editProfileTarget = null
-                }) { Text("Hủy") }
+                }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
 
     updateDialogResult?.let { info ->
         val isCustomMod = info.channel == UpdateChannel.CUSTOM_MOD
-        val actionLabel = if (isCustomMod) "Cập nhật" else "Tải xuống"
+        val actionLabel = if (isCustomMod) UiI18n.tr("Cập nhật", "Update") else UiI18n.tr("Tải xuống", "Download")
         val channelLabel = when (info.channel) {
             UpdateChannel.ZALITH2 -> "Zalith Launcher 2"
-            UpdateChannel.FCL_ORIGINAL -> "Fold Craft Launcher gốc"
-            UpdateChannel.CUSTOM_MOD -> "Bản mod (Ikawa_Sato)"
+            UpdateChannel.FCL_ORIGINAL -> UiI18n.tr("Fold Craft Launcher gốc", "Original Fold Craft Launcher")
+            UpdateChannel.CUSTOM_MOD -> UiI18n.tr("Bản mod (Ikawa_Sato)", "Custom Mod (Ikawa_Sato)")
         }
         AlertDialog(
             onDismissRequest = { updateDialogResult = null },
@@ -1133,7 +1134,7 @@ fun SettingsScreen(
                             append(channelLabel)
                             append(" • ")
                             append(info.versionTag)
-                            if (info.isPrerelease) append(" • Bản xem trước")
+                            if (info.isPrerelease) append(UiI18n.tr(" • Bản xem trước", " • Pre-release"))
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
@@ -1167,7 +1168,7 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     repository.ignoreUpdateTag(info.channel, info.versionTag)
                     updateDialogResult = null
-                }) { Text("Bỏ qua") }
+                }) { Text(tr("Bỏ qua", "Skip")) }
             }
         )
     }

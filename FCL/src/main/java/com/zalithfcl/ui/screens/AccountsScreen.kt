@@ -1,5 +1,8 @@
 package com.zalithfcl.ui.screens
 
+import com.zalithfcl.ui.i18n.UiI18n
+import com.zalithfcl.ui.i18n.tr
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -135,7 +138,7 @@ fun AccountsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Tài khoản (${accounts.size})",
+                text = tr("Tài khoản (${accounts.size})", "Accounts (${accounts.size})"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
@@ -196,11 +199,11 @@ fun AccountsScreen(
                                 skinQueryName = item.username
                                 skinDialogAccount = item.raw
                             }) {
-                                Icon(Icons.Rounded.Face, contentDescription = "Đổi skin", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Face, contentDescription = tr("Đổi skin", "Change skin"), tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                         IconButton(onClick = { onRemoveAccount(item.raw) }) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa", "Delete"), tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -210,7 +213,7 @@ fun AccountsScreen(
                 item {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Máy chủ xác thực Authlib-Injector (${authlibServers.size})",
+                        text = tr("Máy chủ xác thực Authlib-Injector (${authlibServers.size})", "Authlib-Injector Servers (${authlibServers.size})"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -228,7 +231,7 @@ fun AccountsScreen(
                                 Text(server.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { onRemoveAuthlibServer(server.raw) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa máy chủ", tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa máy chủ", "Remove server"), tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -240,13 +243,13 @@ fun AccountsScreen(
     if (showAddOffline) {
         AlertDialog(
             onDismissRequest = { showAddOffline = false },
-            title = { Text("Thêm tài khoản Offline") },
+            title = { Text(tr("Thêm tài khoản Offline", "Add Offline Account")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = username,
                         onValueChange = { username = it },
-                        label = { Text("Tên người chơi") },
+                        label = { Text(tr("Tên người chơi", "Username")) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -257,8 +260,8 @@ fun AccountsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Tự động lấy skin theo tên", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("Tự tìm skin trùng tên trên Ely.by / Mojang (NameMC)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Tự động lấy skin theo tên", "Auto-fetch skin by name"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(tr("Tự tìm skin trùng tên trên Ely.by / Mojang (NameMC)", "Lookup matching skin on Ely.by / Mojang (NameMC)"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = autoSyncSkin, onCheckedChange = { autoSyncSkin = it })
                     }
@@ -281,10 +284,10 @@ fun AccountsScreen(
                         username = ""
                         showAddOffline = false
                     }
-                }) { Text("Thêm") }
+                }) { Text(tr("Thêm", "Add")) }
             },
             dismissButton = {
-                TextButton(onClick = { showAddOffline = false }) { Text("Hủy") }
+                TextButton(onClick = { showAddOffline = false }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -292,17 +295,17 @@ fun AccountsScreen(
     skinDialogAccount?.let { acc ->
         AlertDialog(
             onDismissRequest = { skinDialogAccount = null },
-            title = { Text("Đổi skin: ${acc.username}") },
+            title = { Text(tr("Đổi skin: ${acc.username}", "Change skin: ${acc.username}")) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("1. Lấy skin theo tên người chơi", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(tr("1. Lấy skin theo tên người chơi", "1. Fetch skin by username"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     OutlinedTextField(
                         value = skinQueryName,
                         onValueChange = { skinQueryName = it },
-                        label = { Text("Tên người chơi (NameMC / Ely.by)") },
+                        label = { Text(tr("Tên người chơi (NameMC / Ely.by)", "Username (NameMC / Ely.by)")) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -326,12 +329,12 @@ fun AccountsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" Tải & Áp dụng skin theo tên")
+                        Text(tr(" Tải & Áp dụng skin theo tên", " Fetch & Apply Skin"))
                     }
 
                     HorizontalDivider()
 
-                    Text("2. Chọn ảnh skin từ máy (.png)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(tr("2. Chọn ảnh skin từ máy (.png)", "2. Pick skin image (.png)"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = !skinLocalSlim,
@@ -350,7 +353,7 @@ fun AccountsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" Chọn tệp ảnh (.png)")
+                        Text(tr(" Chọn tệp ảnh (.png)", " Pick image (.png)"))
                     }
 
                     HorizontalDivider()
@@ -363,12 +366,12 @@ fun AccountsScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Khôi phục skin mặc định")
+                        Text(tr("Khôi phục skin mặc định", "Reset to default skin"))
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { skinDialogAccount = null }) { Text("Đóng") }
+                TextButton(onClick = { skinDialogAccount = null }) { Text(tr("Đóng", "Close")) }
             }
         )
     }
@@ -376,12 +379,12 @@ fun AccountsScreen(
     if (showAddAuthlib) {
         AlertDialog(
             onDismissRequest = { if (!addingAuthlib) showAddAuthlib = false },
-            title = { Text("Thêm máy chủ Authlib-Injector") },
+            title = { Text(tr("Thêm máy chủ Authlib-Injector", "Add Authlib-Injector Server")) },
             text = {
                 OutlinedTextField(
                     value = authlibUrl,
                     onValueChange = { authlibUrl = it },
-                    label = { Text("URL máy chủ (ví dụ https://littleskin.cn/api/yggdrasil)") },
+                    label = { Text(tr("URL máy chủ (ví dụ https://littleskin.cn/api/yggdrasil)", "Server URL (e.g. https://littleskin.cn/api/yggdrasil)")) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -403,11 +406,11 @@ fun AccountsScreen(
                     }
                 ) {
                     if (addingAuthlib) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    else Text("Thêm")
+                    else Text(tr("Thêm", "Add"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddAuthlib = false }) { Text("Hủy") }
+                TextButton(onClick = { showAddAuthlib = false }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -416,7 +419,7 @@ fun AccountsScreen(
         var clientIdDraft by remember(oauthState.needsClientId) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { if (!oauthState.inProgress) onDismissOAuth() },
-            title = { Text("Đăng nhập Microsoft OAuth") },
+            title = { Text(tr("Đăng nhập Microsoft OAuth", "Microsoft OAuth Sign-In")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (oauthState.inProgress) CircularProgressIndicator()
@@ -443,8 +446,8 @@ fun AccountsScreen(
                                 IconButton(onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("Microsoft Code", code))
-                                    Toast.makeText(context, "Đã sao chép mã: $code", Toast.LENGTH_SHORT).show()
-                                }) { Icon(Icons.Rounded.ContentCopy, contentDescription = "Sao chép") }
+                                    Toast.makeText(context, UiI18n.tr("Đã sao chép mã: $code", "Code copied: $code"), Toast.LENGTH_SHORT).show()
+                                }) { Icon(Icons.Rounded.ContentCopy, contentDescription = tr("Sao chép", "Copy")) }
                             }
                         }
                     }
@@ -458,14 +461,14 @@ fun AccountsScreen(
                     targetUrl?.let { url ->
                         FilledTonalButton(onClick = { onOpenOAuthWebView(url) }) {
                             Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(" Mở trang đăng nhập")
+                            Text(tr(" Mở trang đăng nhập", " Open sign-in page"))
                         }
                     }
                 }
             },
             dismissButton = if (oauthState.needsClientId) {
                 {
-                    TextButton(onClick = onDismissOAuth) { Text("Đóng") }
+                    TextButton(onClick = onDismissOAuth) { Text(tr("Đóng", "Close")) }
                 }
             } else null,
             confirmButton = {
@@ -473,9 +476,9 @@ fun AccountsScreen(
                     Button(
                         enabled = clientIdDraft.isNotBlank(),
                         onClick = { onSaveOAuthClientId(clientIdDraft) }
-                    ) { Text("Lưu & Đăng nhập") }
+                    ) { Text(tr("Lưu & Đăng nhập", "Save & Sign In")) }
                 } else {
-                    TextButton(onClick = onDismissOAuth) { Text(if (oauthState.inProgress) "Hủy" else "Đóng") }
+                    TextButton(onClick = onDismissOAuth) { Text(if (oauthState.inProgress) tr("Hủy", "Cancel") else tr("Đóng", "Close")) }
                 }
             }
         )

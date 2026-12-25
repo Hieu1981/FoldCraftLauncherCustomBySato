@@ -1,5 +1,8 @@
 package com.zalithfcl.ui.screens
 
+import com.zalithfcl.ui.i18n.UiI18n
+import com.zalithfcl.ui.i18n.tr
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -58,12 +61,12 @@ fun MultiplayerScreen(
     val context = LocalContext.current
     var state by remember { mutableStateOf<TerracottaState.Ready?>(null) }
     var roomCodeInput by remember { mutableStateOf("") }
-    var statusText by remember { mutableStateOf("Sẵn sàng kết nối Terracotta") }
+    var statusText by remember { mutableStateOf(UiI18n.tr("Sẵn sàng kết nối Terracotta", "Ready to connect Terracotta")) }
 
     LaunchedEffect(Unit) {
         (context as? FCLActivity)?.let { act ->
             runCatching { Terracotta.initialize(act) }
-                .onFailure { statusText = "Không thể khởi tạo Terracotta: ${it.message}" }
+                .onFailure { statusText = UiI18n.tr("Không thể khởi tạo Terracotta: ${it.message}", "Failed to init Terracotta: ${it.message}") }
         }
         while (true) {
             state = runCatching { Terracotta.stateProperty().get() }.getOrNull()
@@ -87,16 +90,16 @@ fun MultiplayerScreen(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(Icons.Rounded.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                     Column {
-                        Text("Chơi chung (Terracotta P2P)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(tr("Chơi chung (Terracotta P2P)", "Multiplayer (Terracotta P2P)"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         val modeLabel = when (val s = state) {
-                            is TerracottaState.Waiting -> "Đang chờ"
-                            is TerracottaState.HostScanning -> "Đang quét thế giới LAN..."
-                            is TerracottaState.HostStarting -> "Đang tạo phòng..."
-                            is TerracottaState.HostOK -> "Đang mở phòng: ${s.code}"
-                            is TerracottaState.GuestConnecting -> "Đang kết nối tới phòng..."
-                            is TerracottaState.GuestStarting -> "Đang vào phòng..."
-                            is TerracottaState.GuestOK -> "Đã kết nối: ${s.url}"
-                            is TerracottaState.Exception -> "Lỗi: ${Terracotta.parseException(context, s)}"
+                            is TerracottaState.Waiting -> tr("Đang chờ", "Waiting")
+                            is TerracottaState.HostScanning -> tr("Đang quét thế giới LAN...", "Scanning LAN worlds...")
+                            is TerracottaState.HostStarting -> tr("Đang tạo phòng...", "Starting room...")
+                            is TerracottaState.HostOK -> tr("Đang mở phòng: ${s.code}", "Hosting room: ${s.code}")
+                            is TerracottaState.GuestConnecting -> tr("Đang kết nối tới phòng...", "Connecting to room...")
+                            is TerracottaState.GuestStarting -> tr("Đang vào phòng...", "Joining room...")
+                            is TerracottaState.GuestOK -> tr("Đã kết nối: ${s.url}", "Connected: ${s.url}")
+                            is TerracottaState.Exception -> tr("Lỗi: ${Terracotta.parseException(context, s)}", "Error: ${Terracotta.parseException(context, s)}")
                             else -> statusText
                         }
                         Text(modeLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -115,13 +118,13 @@ fun MultiplayerScreen(
                                 IconButton(onClick = {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cm.setPrimaryClip(ClipData.newPlainText("Terracotta Code", s.code))
-                                    Toast.makeText(context, "Đã sao chép mã phòng", Toast.LENGTH_SHORT).show()
-                                }) { Icon(Icons.Rounded.ContentCopy, contentDescription = "Sao chép") }
+                                    Toast.makeText(context, UiI18n.tr("Đã sao chép mã phòng", "Room code copied"), Toast.LENGTH_SHORT).show()
+                                }) { Icon(Icons.Rounded.ContentCopy, contentDescription = tr("Sao chép", "Copy")) }
                             }
                         }
                     }
                     is TerracottaState.GuestOK -> {
-                        Text("Địa chỉ kết nối trong game: ${s.url}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Địa chỉ kết nối trong game: ${s.url}", "In-game address: ${s.url}"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
                     else -> Unit
                 }
@@ -137,26 +140,26 @@ fun MultiplayerScreen(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Hub, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Làm chủ phòng (Host)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(tr("Làm chủ phòng (Host)", "Host Room"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Text("Mở thế giới LAN trong Minecraft rồi nhấn Bắt đầu để lấy mã mời bạn bè.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Mở thế giới LAN trong Minecraft rồi nhấn Bắt đầu để lấy mã mời bạn bè.", "Open your world to LAN in Minecraft, then tap Create Room."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             runCatching {
                                 Terracotta.setScanning(null, playerName, null)
-                                statusText = "Đang tạo phòng..."
+                                statusText = UiI18n.tr("Đang tạo phòng...", "Starting room...")
                             }.onFailure {
-                                Toast.makeText(context, "Lỗi: ${it.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, UiI18n.tr("Lỗi: ${it.message}", "Error: ${it.message}"), Toast.LENGTH_SHORT).show()
                             }
                         }, shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(" Tạo phòng")
+                            Text(tr(" Tạo phòng", " Create Room"))
                         }
                         FilledTonalButton(onClick = {
                             runCatching { Terracotta.setWaiting(context, true) }
                         }, shape = RoundedCornerShape(14.dp)) {
                             Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(" Dừng")
+                            Text(tr(" Dừng", " Stop"))
                         }
                     }
                 }
@@ -168,11 +171,11 @@ fun MultiplayerScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Vào phòng (Guest)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(tr("Vào phòng (Guest)", "Join Room (Guest)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     OutlinedTextField(
                         value = roomCodeInput,
                         onValueChange = { roomCodeInput = it },
-                        label = { Text("Mã mời phòng") },
+                        label = { Text(tr("Mã mời phòng", "Invite code")) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -182,13 +185,13 @@ fun MultiplayerScreen(
                         onClick = {
                             runCatching {
                                 val ok = Terracotta.setGuesting(roomCodeInput.trim(), playerName, null)
-                                statusText = if (ok) "Đang kết nối phòng..." else "Mã phòng không hợp lệ"
+                                statusText = if (ok) UiI18n.tr("Đang kết nối phòng...", "Connecting to room...") else UiI18n.tr("Mã phòng không hợp lệ", "Invalid room code")
                             }.onFailure {
-                                Toast.makeText(context, "Lỗi: ${it.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, UiI18n.tr("Lỗi: ${it.message}", "Error: ${it.message}"), Toast.LENGTH_SHORT).show()
                             }
                         },
                         shape = RoundedCornerShape(14.dp)
-                    ) { Text("Tham gia phòng") }
+                    ) { Text(tr("Tham gia phòng", "Join Room")) }
                 }
             }
         }
