@@ -2458,6 +2458,87 @@ class FclBridgeRepository(private val context: Context) {
         }.start()
     }
 
+    fun buildSettingsBackupJson(): String {
+        val root = org.json.JSONObject()
+        root.put("format", "fcl_custom_backup_v1")
+        root.put("app_version", BuildConfig.VERSION_NAME)
+        val prefsObj = org.json.JSONObject()
+        for (name in listOf("launcher", "zalith_ui")) {
+            val sp = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            val entries = org.json.JSONObject()
+            for ((k, v) in sp.all) {
+                val item = org.json.JSONObject()
+                when (v) {
+                    is Boolean -> { item.put("t", "b"); item.put("v", v) }
+                    is Int -> { item.put("t", "i"); item.put("v", v) }
+                    is Long -> { item.put("t", "l"); item.put("v", v) }
+                    is Float -> { item.put("t", "f"); item.put("v", v.toDouble()) }
+                    is String -> { item.put("t", "s"); item.put("v", v) }
+                    else -> continue
+                }
+                entries.put(k, item)
+            }
+            prefsObj.put(name, entries)
+        }
+        root.put("prefs", prefsObj)
+        val gfxFile = File(context.filesDir, "horizon/horizon-graphics.txt")
+        if (gfxFile.isFile) {
+            root.put("horizon_graphics", gfxFile.readText(Charsets.UTF_8))
+        }
+        val fclCfg = runCatching { File(FCLPath.FILES_DIR, "config.json") }.getOrNull()
+        if (fclCfg != null && fclCfg.isFile) {
+            root.put("fcl_config_json", fclCfg.readText(Charsets.UTF_8))
+        }
+        return root.toString(2)
+    }
+
+    fun restoreSettingsBackupJson(rawJson: String): Result<Int> = runCatching {
+        val root = org.json.JSONObject(rawJson)
+        var count = 0
+        val prefsObj = root.optJSONObject("prefs")
+        if (prefsObj != null) {
+            val names = prefsObj.keys()
+            while (names.hasNext()) {
+                val name = names.next()
+                val entries = prefsObj.optJSONObject(name) ?: continue
+                val editor = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+                val keys = entries.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val item = entries.optJSONObject(k) ?: continue
+                    when (item.optString("t")) {
+                        "b" -> editor.putBoolean(k, item.optBoolean("v"))
+                        "i" -> editor.putInt(k, item.optInt("v"))
+                        "l" -> editor.putLong(k, item.optLong("v"))
+                        "f" -> editor.putFloat(k, item.optDouble("v").toFloat())
+                        "s" -> editor.putString(k, item.optString("v"))
+                        else -> continue
+                    }
+                    count++
+                }
+                editor.apply()
+            }
+        }
+        if (root.has("horizon_graphics")) {
+            val gfxFile = File(context.filesDir, "horizon/horizon-graphics.txt")
+            gfxFile.parentFile?.mkdirs()
+            gfxFile.writeText(root.optString("horizon_graphics"), Charsets.UTF_8)
+            count++
+        }
+        if (root.has("fcl_config_json")) {
+            val fclCfg = File(FCLPath.FILES_DIR, "config.json")
+            fclCfg.parentFile?.mkdirs()
+            fclCfg.writeText(root.optString("fcl_config_json"), Charsets.UTF_8)
+            runCatching { ConfigHolder.init() }
+            count++
+        }
+        runCatching {
+            _uiPrefs.value = readUiPrefs()
+            refreshAll()
+        }
+        count
+    }
+
     private fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }

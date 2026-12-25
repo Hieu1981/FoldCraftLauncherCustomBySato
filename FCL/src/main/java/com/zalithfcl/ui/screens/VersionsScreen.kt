@@ -218,7 +218,7 @@ fun VersionsScreen(
                 Box(modifier = Modifier.fillMaxSize()) {
 
     var listFilter by remember { mutableStateOf("all") }
-    var loaderMap by remember { mutableStateOf<Map<String, List<InstalledComponentInfo>>>(emptyMap()) }
+    var loaderMap by remember { mutableStateOf<Map<String, List<InstalledLoaderInfo>>>(emptyMap()) }
     LaunchedEffect(versions) {
         val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             versions.associate { item ->

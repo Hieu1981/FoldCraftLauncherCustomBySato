@@ -68,7 +68,6 @@ class SplashActivity : FCLActivity() {
         setContentView(binding.root)
         val isNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
-        binding.background.setImageDrawable(null)
         binding.background.setBackgroundColor(
             if (isNight) android.graphics.Color.rgb(18, 20, 26)
             else android.graphics.Color.rgb(244, 244, 248)

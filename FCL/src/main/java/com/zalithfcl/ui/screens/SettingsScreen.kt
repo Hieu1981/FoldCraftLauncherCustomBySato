@@ -914,6 +914,59 @@ fun SettingsScreen(
                                 Text("Xem Changelog FCL")
                             }
                         }
+                        HorizontalDivider()
+                        Text("Sao lưu & Khôi phục cài đặt FCL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Xuất/nhập toàn bộ cài đặt giao diện, ngôn ngữ, Horizon và config.json dưới dạng tệp .json.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val exportSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+                        ) { uri ->
+                            if (uri == null) return@rememberLauncherForActivityResult
+                            runCatching {
+                                val json = repository.buildSettingsBackupJson()
+                                context.contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(json.toByteArray(Charsets.UTF_8))
+                                } ?: error("Không thể ghi tệp")
+                                android.widget.Toast.makeText(context, "Đã xuất bản sao lưu cài đặt", android.widget.Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                android.widget.Toast.makeText(context, "Lỗi xuất cài đặt: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        val importSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                            contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                        ) { uri ->
+                            if (uri == null) return@rememberLauncherForActivityResult
+                            runCatching {
+                                val json = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                    ?: error("Không thể đọc tệp")
+                                val res = repository.restoreSettingsBackupJson(json)
+                                res.onSuccess { count ->
+                                    android.widget.Toast.makeText(context, "Đã khôi phục $count mục cài đặt", android.widget.Toast.LENGTH_SHORT).show()
+                                    (context as? android.app.Activity)?.recreate()
+                                }.onFailure { err ->
+                                    android.widget.Toast.makeText(context, "Lỗi nhập cài đặt: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            }.onFailure { err ->
+                                android.widget.Toast.makeText(context, "Lỗi đọc tệp: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = { exportSettingsLauncher.launch("fcl-settings-backup.json") },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Xuất cài đặt (.json)")
+                            }
+                            OutlinedButton(
+                                onClick = { importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text("Nhập cài đặt (.json)")
+                            }
+                        }
                     }
                 }
 
