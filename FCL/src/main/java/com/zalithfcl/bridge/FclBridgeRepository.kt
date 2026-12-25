@@ -2139,6 +2139,25 @@ class FclBridgeRepository(private val context: Context) {
             launcherDir.mkdirs()
             File(launcherDir, "fcl_horizon_backend.txt").writeText(if (backend == "gl") "gl" else "vulkan")
         }
+        // Disable HDR10 and hardware ray queries by default on Android to avoid Adreno Vulkan driver crashes.
+        runCatching {
+            val horizonHome = File(activityContext.filesDir, "horizon")
+            horizonHome.mkdirs()
+            val gfxFile = File(horizonHome, "horizon-graphics.txt")
+            val lines = if (gfxFile.isFile) {
+                gfxFile.readLines().toMutableList()
+            } else {
+                mutableListOf()
+            }
+            fun setGfxOption(key: String, value: String) {
+                val prefix = "$key:"
+                val idx = lines.indexOfFirst { it.startsWith(prefix) }
+                if (idx >= 0) lines[idx] = "$prefix$value" else lines.add("$prefix$value")
+            }
+            setGfxOption("hdr", "false")
+            setGfxOption("rayTracing", "off")
+            gfxFile.writeText(lines.joinToString("\n") + "\n")
+        }
 
         // Sync FCL's account & 26.3 installation into Horizon before launching
         val extDir = activityContext.getExternalFilesDir(null)
