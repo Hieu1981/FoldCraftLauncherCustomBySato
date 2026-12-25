@@ -763,16 +763,107 @@ private fun VersionSettingsView(
                             }
                         }
 
-                        // Official Horizon Rust Registry Browser (shaders, shaderpacks, mods, resourcepacks)
+                        // Official Horizon Rust Registry Browser (paginated, 5 items/page) + Installed Manager
                         val hzScope = rememberCoroutineScope()
                         var hzKind by remember(versionId) { mutableStateOf("shader") }
                         var hzQuery by remember(versionId) { mutableStateOf("") }
+                        var hzPage by remember(versionId) { mutableStateOf(0) }
                         var hzItems by remember(versionId) { mutableStateOf<List<FclBridgeRepository.HorizonRegistryItem>>(emptyList()) }
                         var hzLoading by remember(versionId) { mutableStateOf(true) }
                         var hzError by remember(versionId) { mutableStateOf<String?>(null) }
                         var hzDownloadingId by remember(versionId) { mutableStateOf<String?>(null) }
                         var hzRefreshTick by remember(versionId) { mutableStateOf(0) }
                         var hzInstalledTick by remember(versionId) { mutableStateOf(0) }
+                        var hzManageFolder by remember(versionId) { mutableStateOf("shaderpacks") }
+                        var hzUpdateChecked by remember(versionId) { mutableStateOf(false) }
+                        var hzPendingZipUri by remember(versionId) { mutableStateOf<android.net.Uri?>(null) }
+
+                        fun copyUriToDir(uri: android.net.Uri, targetDir: java.io.File): String? {
+                            return runCatching {
+                                val cr = loaderCtx.contentResolver
+                                var displayName: String? = null
+                                cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                    if (c.moveToFirst()) displayName = c.getString(0)
+                                }
+                                val name = (displayName ?: uri.lastPathSegment ?: "horizon-item").substringAfterLast('/')
+                                targetDir.mkdirs()
+                                val out = java.io.File(targetDir, name)
+                                cr.openInputStream(uri)?.use { input ->
+                                    out.outputStream().use { output -> input.copyTo(output) }
+                                } ?: error("Không đọc được tệp đã chọn")
+                                name
+                            }.getOrNull()
+                        }
+
+                        val hzFilePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                            contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                        ) { uri ->
+                            if (uri == null) return@rememberLauncherForActivityResult
+                            var displayName: String? = null
+                            runCatching {
+                                loaderCtx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                                    if (c.moveToFirst()) displayName = c.getString(0)
+                                }
+                            }
+                            val lower = (displayName ?: uri.lastPathSegment.orEmpty()).lowercase()
+                            when {
+                                lower.endsWith(".hshader") -> {
+                                    val dir = repository.horizonItemTargetDir(versionId, "shader")
+                                    val saved = copyUriToDir(uri, dir)
+                                    if (saved != null) {
+                                        hzInstalledTick++
+                                        android.widget.Toast.makeText(loaderCtx, "Đã cài $saved vào shaderpacks", android.widget.Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        android.widget.Toast.makeText(loaderCtx, "Không thể cài tệp đã chọn", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                lower.endsWith(".hmod") -> {
+                                    val dir = repository.horizonItemTargetDir(versionId, "mod")
+                                    val saved = copyUriToDir(uri, dir)
+                                    if (saved != null) {
+                                        hzInstalledTick++
+                                        android.widget.Toast.makeText(loaderCtx, "Đã cài $saved vào horizon-mods", android.widget.Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        android.widget.Toast.makeText(loaderCtx, "Không thể cài tệp đã chọn", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                lower.endsWith(".zip") -> {
+                                    hzPendingZipUri = uri
+                                }
+                                else -> {
+                                    android.widget.Toast.makeText(loaderCtx, "Chỉ hỗ trợ tệp .hshader, .hmod hoặc .zip", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+
+                        if (hzPendingZipUri != null) {
+                            val zipUri = hzPendingZipUri!!
+                            AlertDialog(
+                                onDismissRequest = { hzPendingZipUri = null },
+                                title = { Text("Chọn loại gói .zip") },
+                                text = { Text("Bạn muốn cài tệp .zip này làm Shaderpack hay Resource Pack?") },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        val saved = copyUriToDir(zipUri, repository.horizonItemTargetDir(versionId, "shaderpack"))
+                                        hzPendingZipUri = null
+                                        if (saved != null) {
+                                            hzInstalledTick++
+                                            android.widget.Toast.makeText(loaderCtx, "Đã cài $saved vào shaderpacks", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }) { Text("Shaderpack") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = {
+                                        val saved = copyUriToDir(zipUri, repository.horizonItemTargetDir(versionId, "resourcepack"))
+                                        hzPendingZipUri = null
+                                        if (saved != null) {
+                                            hzInstalledTick++
+                                            android.widget.Toast.makeText(loaderCtx, "Đã cài $saved vào resourcepacks", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }) { Text("Resource Pack") }
+                                }
+                            )
+                        }
 
                         LaunchedEffect(versionId, hzRefreshTick) {
                             hzLoading = true
@@ -790,9 +881,188 @@ private fun VersionSettingsView(
                                     item.name.lowercase().contains(q) ||
                                     item.summary.lowercase().contains(q) ||
                                     item.id.lowercase().contains(q))
-                            }.take(40)
+                            }
+                        }
+                        val hzPageSize = 5
+                        val hzTotalPages = ((filteredHz.size + hzPageSize - 1) / hzPageSize).coerceAtLeast(1)
+                        val hzSafePage = hzPage.coerceIn(0, hzTotalPages - 1)
+                        val hzPageItems = remember(filteredHz, hzSafePage) {
+                            val from = hzSafePage * hzPageSize
+                            val to = (from + hzPageSize).coerceAtMost(filteredHz.size)
+                            if (from < to) filteredHz.subList(from, to) else emptyList()
                         }
 
+                        // Installed Horizon Mod / Shader / ResourcePack Manager
+                        val manageDir = remember(versionId, hzManageFolder) {
+                            val kind = when (hzManageFolder) {
+                                "shaderpacks" -> "shader"
+                                "resourcepacks" -> "resourcepack"
+                                else -> "mod"
+                            }
+                            repository.horizonItemTargetDir(versionId, kind)
+                        }
+                        val installedFiles = remember(manageDir, hzInstalledTick) {
+                            manageDir.listFiles()
+                                ?.filter { it.isFile && !it.name.endsWith(".part") }
+                                ?.sortedBy { it.name.lowercase() }
+                                .orEmpty()
+                        }
+
+                        fun findRegistryUpdate(fileName: String, folder: String): FclBridgeRepository.HorizonRegistryItem? {
+                            val allowedKinds = when (folder) {
+                                "shaderpacks" -> setOf("shader", "shaderpack")
+                                "resourcepacks" -> setOf("resourcepack")
+                                else -> setOf("mod")
+                            }
+                            val lower = fileName.lowercase()
+                            return hzItems.firstOrNull { item ->
+                                item.kind in allowedKinds && (
+                                    item.fileName.lowercase() == lower ||
+                                    lower.startsWith("${item.id.lowercase()}-") ||
+                                    lower.startsWith("${item.id.lowercase()}.")
+                                )
+                            }
+                        }
+
+                        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "Quản lý đã cài (Horizon)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            hzUpdateChecked = true
+                                            hzRefreshTick++
+                                            android.widget.Toast.makeText(loaderCtx, "Đang kiểm tra cập nhật từ kho Horizon...", android.widget.Toast.LENGTH_SHORT).show()
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Cập nhật", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { hzFilePicker.launch(arrayOf("*/*")) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Cài bằng tệp", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        "shaderpacks" to "Shaderpacks",
+                                        "horizon-mods" to "Mod (.hmod)",
+                                        "resourcepacks" to "Tài nguyên"
+                                    ).forEach { (key, label) ->
+                                        FilterChip(
+                                            selected = hzManageFolder == key,
+                                            onClick = { hzManageFolder = key },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+                                if (installedFiles.isEmpty()) {
+                                    Text(
+                                        "Chưa có tệp nào trong mục này.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    installedFiles.forEach { file ->
+                                        val match = remember(file.name, hzManageFolder, hzItems) {
+                                            findRegistryUpdate(file.name, hzManageFolder)
+                                        }
+                                        val hasNewer = match != null && !match.fileName.equals(file.name, ignoreCase = true)
+                                        val sizeKb = (file.length() / 1024L).coerceAtLeast(1L)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    file.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    (if (sizeKb >= 1024) "${sizeKb / 1024} MB" else "$sizeKb KB") +
+                                                        when {
+                                                            hasNewer -> " • Có bản mới v${match!!.version}"
+                                                            hzUpdateChecked && match != null -> " • Đã mới nhất (v${match.version})"
+                                                            else -> ""
+                                                        },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (hasNewer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (hasNewer && match != null) {
+                                                FilledTonalButton(
+                                                    enabled = hzDownloadingId == null,
+                                                    onClick = {
+                                                        hzDownloadingId = "upd_${match.id}"
+                                                        hzScope.launch {
+                                                            val res = repository.downloadHorizonItem(versionId, match)
+                                                            hzDownloadingId = null
+                                                            res.onSuccess {
+                                                                if (!file.name.equals(match.fileName, ignoreCase = true)) {
+                                                                    file.delete()
+                                                                }
+                                                                hzInstalledTick++
+                                                                android.widget.Toast.makeText(loaderCtx, "Đã cập nhật ${match.name} v${match.version}", android.widget.Toast.LENGTH_SHORT).show()
+                                                            }.onFailure { err ->
+                                                                android.widget.Toast.makeText(loaderCtx, "Lỗi cập nhật: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                                                            }
+                                                        }
+                                                    },
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                                ) {
+                                                    if (hzDownloadingId == "upd_${match.id}") {
+                                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                                    } else {
+                                                        Text("Cập nhật", style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                            }
+                                            IconButton(onClick = {
+                                                if (file.delete()) {
+                                                    hzInstalledTick++
+                                                    android.widget.Toast.makeText(loaderCtx, "Đã xóa ${file.name}", android.widget.Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    android.widget.Toast.makeText(loaderCtx, "Không thể xóa ${file.name}", android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            }) {
+                                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Paginated Official Horizon Rust Registry Browser (5 items/page)
                         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -818,14 +1088,20 @@ private fun VersionSettingsView(
                                     ).forEach { (kindKey, label) ->
                                         FilterChip(
                                             selected = hzKind == kindKey,
-                                            onClick = { hzKind = kindKey },
+                                            onClick = {
+                                                hzKind = kindKey
+                                                hzPage = 0
+                                            },
                                             label = { Text(label) }
                                         )
                                     }
                                 }
                                 OutlinedTextField(
                                     value = hzQuery,
-                                    onValueChange = { hzQuery = it },
+                                    onValueChange = {
+                                        hzQuery = it
+                                        hzPage = 0
+                                    },
                                     label = { Text("Tìm shader / mod Horizon...") },
                                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                                     singleLine = true,
@@ -853,7 +1129,7 @@ private fun VersionSettingsView(
                                     )
                                     else -> {
                                         val _tick = hzInstalledTick
-                                        filteredHz.forEach { item ->
+                                        hzPageItems.forEach { item ->
                                             val installed = remember(item.fileName, item.kind, _tick) {
                                                 java.io.File(repository.horizonItemTargetDir(versionId, item.kind), item.fileName).exists()
                                             }
@@ -923,6 +1199,34 @@ private fun VersionSettingsView(
                                                         Text(if (installed) "Cài lại" else "Tải về", style = MaterialTheme.typography.labelMedium)
                                                     }
                                                 }
+                                            }
+                                        }
+                                        // Pagination controls (5 items / page)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedButton(
+                                                enabled = hzSafePage > 0,
+                                                onClick = { hzPage = (hzSafePage - 1).coerceAtLeast(0) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("← Trước")
+                                            }
+                                            Text(
+                                                "Trang ${hzSafePage + 1} / $hzTotalPages (${filteredHz.size})",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            OutlinedButton(
+                                                enabled = hzSafePage < hzTotalPages - 1,
+                                                onClick = { hzPage = (hzSafePage + 1).coerceAtMost(hzTotalPages - 1) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("Sau →")
                                             }
                                         }
                                     }
