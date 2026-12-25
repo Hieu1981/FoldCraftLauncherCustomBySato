@@ -173,9 +173,10 @@ pub fn notify_cursor_mode(mode: i32) {
     let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast()) };
     let activity = ACTIVITY.load(std::sync::atomic::Ordering::Relaxed) as jni::sys::jobject;
     if activity.is_null() {
+        log::warn!("Horizon: notify_cursor_mode({mode}) skipped: ACTIVITY is null");
         return;
     }
-    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+    let res = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
         let activity = unsafe { env.as_cast_raw::<JObject<'static>>(&activity) }?;
         env.call_method(
             &*activity,
@@ -185,6 +186,10 @@ pub fn notify_cursor_mode(mode: i32) {
         )?;
         Ok(())
     });
+    match res {
+        Ok(()) => log::info!("Horizon: notify_cursor_mode({mode}) sent"),
+        Err(e) => log::warn!("Horizon: notify_cursor_mode({mode}) failed: {e}"),
+    }
 }
 
 fn push_fcl_input(ev: FclInputEvent) {
@@ -299,7 +304,7 @@ pub fn set_android_audio_writer(writer: Box<dyn FnMut(&[u8]) + Send>) {
         };"""
     replacement_opened = """        let (stream, live) = match opened {
             Ok(v) => (Some(v), true),
-            Err(e) => {
+            Err(_e) => {
                 #[cfg(all(target_os = "android", not(feature = "audio")))]
                 {
                     if output {
@@ -312,7 +317,7 @@ pub fn set_android_audio_writer(writer: Box<dyn FnMut(&[u8]) + Send>) {
                 #[cfg(not(all(target_os = "android", not(feature = "audio"))))]
                 {
                     if output {
-                        log::warn!("Horizon: no sound: {e}");
+                        log::warn!("Horizon: no sound: {_e}");
                     }
                     (None, false)
                 }
@@ -654,14 +659,67 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
             match ev {
                 jni::FclInputEvent::Key { glfw_code, pressed } => {
                     let Some(key) = fcl_glfw_to_keycode(glfw_code) else {
+                        log::info!("Horizon: unmapped FCL glfw_code={glfw_code} pressed={pressed}");
                         continue;
                     };
+                    static KEY_LOG_COUNT: std::sync::atomic::AtomicU32 =
+                        std::sync::atomic::AtomicU32::new(0);
+                    if KEY_LOG_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 25 {
+                        log::info!("Horizon: FCL key glfw={glfw_code} key={key:?} pressed={pressed}");
+                    }
+                    let is_mod = matches!(
+                        key,
+                        KeyCode::ShiftLeft
+                            | KeyCode::ShiftRight
+                            | KeyCode::ControlLeft
+                            | KeyCode::ControlRight
+                            | KeyCode::AltLeft
+                            | KeyCode::AltRight
+                            | KeyCode::SuperLeft
+                            | KeyCode::SuperRight
+                    );
+                    let mut new_mods: Option<winit::keyboard::ModifiersState> = None;
                     if let Some(game) = ready(&mut self.app) {
                         if pressed {
                             game.physical_keys.insert(key);
                         } else {
                             game.physical_keys.remove(&key);
                         }
+                        if is_mod {
+                            let mut mods = winit::keyboard::ModifiersState::empty();
+                            if game.physical_keys.contains(&KeyCode::ShiftLeft)
+                                || game.physical_keys.contains(&KeyCode::ShiftRight)
+                            {
+                                mods |= winit::keyboard::ModifiersState::SHIFT;
+                            }
+                            if game.physical_keys.contains(&KeyCode::ControlLeft)
+                                || game.physical_keys.contains(&KeyCode::ControlRight)
+                            {
+                                mods |= winit::keyboard::ModifiersState::CONTROL;
+                            }
+                            if game.physical_keys.contains(&KeyCode::AltLeft)
+                                || game.physical_keys.contains(&KeyCode::AltRight)
+                            {
+                                mods |= winit::keyboard::ModifiersState::ALT;
+                            }
+                            if game.physical_keys.contains(&KeyCode::SuperLeft)
+                                || game.physical_keys.contains(&KeyCode::SuperRight)
+                            {
+                                mods |= winit::keyboard::ModifiersState::SUPER;
+                            }
+                            new_mods = Some(mods);
+                        }
+                    }
+                    if let Some(mods) = new_mods
+                        && let Some(id) = self.window().map(|w| w.id())
+                    {
+                        self.app.window_event(
+                            event_loop,
+                            id,
+                            WindowEvent::ModifiersChanged(winit::event::Modifiers::from(mods)),
+                        );
+                    }
+                    if let Some(game) = ready(&mut self.app) {
                         let action = if pressed {
                             horizon_client::debug_keys::KeyAction::Press
                         } else {
@@ -675,7 +733,7 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                                 let _ = game.pad_back();
                             }
                         } else {
-                            let _ = game.mapped_key(key, pressed, false, key, Source::Keyboard);
+                            let _ = game.mapped_key_event(key, pressed, false);
                         }
                     }
                 }
