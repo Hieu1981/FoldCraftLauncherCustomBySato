@@ -222,6 +222,7 @@ public class HorizonActivity extends NativeActivity {
                 boolean shown = insets.isVisible(WindowInsets.Type.ime());
                 if (shown != keyboardShown) {
                     keyboardShown = shown;
+                    setOverlayImeHidden(shown);
                     nativeKeyboard(shown);
                 }
                 return view.onApplyWindowInsets(insets);
@@ -507,7 +508,32 @@ public class HorizonActivity extends NativeActivity {
         return last == null ? "file" : last;
     }
 
+    private void setOverlayImeHidden(boolean hidden) {
+        if (!overlayAttached || gameMenu == null) {
+            return;
+        }
+        View layout = gameMenu.getLayout();
+        if (layout == null) {
+            return;
+        }
+        layout.setVisibility(hidden ? View.GONE : View.VISIBLE);
+        try {
+            WindowManager.LayoutParams lp = (WindowManager.LayoutParams) layout.getLayoutParams();
+            if (lp != null) {
+                int newFlags = hidden
+                        ? (lp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                        : (lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+                if (newFlags != lp.flags) {
+                    lp.flags = newFlags;
+                    getWindowManager().updateViewLayout(layout, lp);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void keyboard(boolean show) {
+        setOverlayImeHidden(show);
         InputMethodManager manager = getSystemService(InputMethodManager.class);
         if (manager == null) {
             return;
