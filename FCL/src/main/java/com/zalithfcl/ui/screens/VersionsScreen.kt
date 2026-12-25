@@ -1822,79 +1822,93 @@ private fun VersionSettingsView(
             }
         }
 
-        if (versionSummary?.gameVersion?.startsWith("26.") == true) {
-            var horizonBackend by remember(versionId) { mutableStateOf(repository.getHorizonGraphicsBackend()) }
+        val isMc26Plus = versionSummary?.gameVersion?.startsWith("26.") == true
+        var horizonBackend by remember(versionId) { mutableStateOf(repository.getHorizonGraphicsBackend()) }
+        val effectiveBackend = if (!usesGlobal) snapshot.graphicsBackend else if (horizonBackend == "gl") "opengl" else "vulkan"
+
+        if (isMc26Plus || !usesGlobal) {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(tr("Backend đồ họa (MC 26+ / Horizon Rust)", "Graphics Backend (MC 26+ / Horizon Rust)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        tr("Chọn API đồ họa khi khởi chạy nhân Horizon Rust (hỗ trợ từ Minecraft 26 trở lên)", "Choose graphics API for Horizon Rust (Minecraft 26+)."),
+                        tr("Backend đồ họa (Game gốc & Horizon Rust)", "Graphics Backend (Vanilla & Horizon Rust)"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        tr(
+                            "Dùng chung cho cả Minecraft gốc (26+) và Horizon Rust.",
+                            "Shared for both vanilla Minecraft (26+) and Horizon Rust."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = horizonBackend == "vulkan",
-                            onClick = {
-                                repository.setHorizonGraphicsBackend("vulkan")
-                                horizonBackend = "vulkan"
-                            },
-                            label = { Text("Vulkan") }
-                        )
-                        FilterChip(
-                            selected = horizonBackend == "gl",
-                            onClick = {
-                                repository.setHorizonGraphicsBackend("gl")
-                                horizonBackend = "gl"
-                            },
-                            label = { Text("OpenGL (GLES)") }
-                        )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("default", "opengl", "vulkan").forEach { backend ->
+                            FilterChip(
+                                selected = effectiveBackend == backend,
+                                onClick = {
+                                    if (!usesGlobal) {
+                                        update { graphicsBackend = backend }
+                                    }
+                                    if (backend == "opengl") {
+                                        repository.setHorizonGraphicsBackend("gl")
+                                        horizonBackend = "gl"
+                                    } else if (backend == "vulkan") {
+                                        repository.setHorizonGraphicsBackend("vulkan")
+                                        horizonBackend = "vulkan"
+                                    }
+                                },
+                                label = { Text(backend.uppercase()) }
+                            )
+                        }
                     }
-                    Button(
-                        onClick = { repository.launchHorizon(loaderCtx, horizonBackend) },
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(tr("Khởi chạy thẳng bằng Horizon (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})", "Launch Horizon (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})"))
+                    if (isMc26Plus) {
+                        Button(
+                            onClick = { repository.launchHorizon(loaderCtx, horizonBackend, versionId) },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(tr("Khởi chạy thẳng bằng Horizon (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})", "Launch Horizon (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})"))
+                        }
                     }
                 }
             }
         }
 
         if (!usesGlobal) {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(tr("Renderer đồ họa", "Graphics Renderer"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        renderers.forEach { r ->
-                            val chipLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else r.name
-                            FilterChip(
-                                selected = snapshot.rendererId == r.id,
-                                onClick = { update { renderer = r.id } },
-                                label = { Text(chipLabel) }
-                            )
+            if (effectiveBackend == "opengl") {
+                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(tr("Renderer đồ họa", "Graphics Renderer"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            tr(
+                                "Không khả dụng với Horizon Rust (Horizon dùng bộ dựng wgpu riêng).",
+                                "Not available with Horizon Rust (Horizon uses its own wgpu renderer)."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            renderers.forEach { r ->
+                                val chipLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else r.name
+                                FilterChip(
+                                    selected = snapshot.rendererId == r.id,
+                                    onClick = { update { renderer = r.id } },
+                                    label = { Text(chipLabel) }
+                                )
+                            }
                         }
-                    }
-                    val verCtx = LocalContext.current
-                    renderers.firstOrNull { it.id == snapshot.rendererId && repository.hasRendererConfig(it) }?.let { r ->
-                        val selectedLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else tr("${r.name} (Tích hợp)", "${r.name} (Built-in)")
-                        FilledTonalButton(
-                            onClick = { repository.openRendererConfigDialog(verCtx, r) },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(tr("Cài đặt $selectedLabel", "Configure $selectedLabel"))
-                        }
-                    }
-                    HorizontalDivider()
-                    Text("Graphics Backend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("default", "opengl", "vulkan").forEach { backend ->
-                            FilterChip(
-                                selected = snapshot.graphicsBackend == backend,
-                                onClick = { update { graphicsBackend = backend } },
-                                label = { Text(backend.uppercase()) }
-                            )
+                        val verCtx = LocalContext.current
+                        renderers.firstOrNull { it.id == snapshot.rendererId && repository.hasRendererConfig(it) }?.let { r ->
+                            val selectedLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else tr("${r.name} (Tích hợp)", "${r.name} (Built-in)")
+                            FilledTonalButton(
+                                onClick = { repository.openRendererConfigDialog(verCtx, r) },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("Cài đặt $selectedLabel", "Configure $selectedLabel"))
+                            }
                         }
                     }
                 }

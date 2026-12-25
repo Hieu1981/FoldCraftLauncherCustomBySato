@@ -220,62 +220,99 @@ fun SettingsScreen(
         ) {
             when (selectedTab) {
                 SettingsTab.RENDERER -> {
-                    SettingsSectionCard(tr("Renderer đồ họa (FCL)", "Graphics Renderer (FCL)")) {
-                        val selectedRendererObj = renderers.firstOrNull { it.id == settings.rendererId }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            renderers.forEach { r ->
-                                val configurable = repository.hasRendererConfig(r)
-                                val chipLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else r.name
+                    SettingsSectionCard(tr("Backend đồ họa (Game gốc & Horizon Rust)", "Graphics Backend (Vanilla & Horizon Rust)")) {
+                        Text(
+                            tr(
+                                "Dùng chung cho cả Minecraft gốc (26+) và Horizon Rust.",
+                                "Shared for both vanilla Minecraft (26+) and Horizon Rust."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("default", "opengl", "vulkan").forEach { backend ->
                                 FilterChip(
-                                    selected = settings.rendererId == r.id,
-                                    onClick = { onUpdateGlobalSetting { renderer = r.id } },
-                                    trailingIcon = if (configurable) {
-                                        {
-                                            Icon(
-                                                Icons.Rounded.Settings,
-                                                contentDescription = tr("Hỗ trợ tùy chỉnh", "Configurable"),
-                                                modifier = Modifier.size(16.dp)
-                                            )
+                                    selected = settings.graphicsBackend == backend,
+                                    onClick = {
+                                        onUpdateGlobalSetting { graphicsBackend = backend }
+                                        if (backend == "opengl") {
+                                            repository.setHorizonGraphicsBackend("gl")
+                                        } else if (backend == "vulkan") {
+                                            repository.setHorizonGraphicsBackend("vulkan")
                                         }
-                                    } else null,
-                                    label = { Text(chipLabel) }
+                                    },
+                                    label = { Text(backend.uppercase()) }
                                 )
                             }
                         }
-                        if (selectedRendererObj != null && repository.hasRendererConfig(selectedRendererObj)) {
-                            val selectedLabel = if (selectedRendererObj.source.isNotBlank()) {
-                                "${selectedRendererObj.name} (${selectedRendererObj.source})"
-                            } else {
-                                tr("${selectedRendererObj.name} (Tích hợp)", "${selectedRendererObj.name} (Built-in)")
+                    }
+
+                    if (settings.graphicsBackend == "opengl") {
+                        SettingsSectionCard(tr("Renderer đồ họa (FCL)", "Graphics Renderer (FCL)")) {
+                            Text(
+                                tr(
+                                    "Không khả dụng với Horizon Rust (Horizon dùng bộ dựng wgpu riêng).",
+                                    "Not available with Horizon Rust (Horizon uses its own wgpu renderer)."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val selectedRendererObj = renderers.firstOrNull { it.id == settings.rendererId }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                renderers.forEach { r ->
+                                    val configurable = repository.hasRendererConfig(r)
+                                    val chipLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else r.name
+                                    FilterChip(
+                                        selected = settings.rendererId == r.id,
+                                        onClick = { onUpdateGlobalSetting { renderer = r.id } },
+                                        trailingIcon = if (configurable) {
+                                            {
+                                                Icon(
+                                                    Icons.Rounded.Settings,
+                                                    contentDescription = tr("Hỗ trợ tùy chỉnh", "Configurable"),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        } else null,
+                                        label = { Text(chipLabel) }
+                                    )
+                                }
+                            }
+                            if (selectedRendererObj != null && repository.hasRendererConfig(selectedRendererObj)) {
+                                val selectedLabel = if (selectedRendererObj.source.isNotBlank()) {
+                                    "${selectedRendererObj.name} (${selectedRendererObj.source})"
+                                } else {
+                                    tr("${selectedRendererObj.name} (Tích hợp)", "${selectedRendererObj.name} (Built-in)")
+                                }
+                                HorizontalDivider()
+                                FilledTonalButton(
+                                    onClick = { repository.openRendererConfigDialog(context, selectedRendererObj) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr("Cài đặt $selectedLabel", "Configure $selectedLabel"))
+                                }
                             }
                             HorizontalDivider()
-                            FilledTonalButton(
-                                onClick = { repository.openRendererConfigDialog(context, selectedRendererObj) },
-                                shape = RoundedCornerShape(12.dp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr("Cài đặt $selectedLabel", "Configure $selectedLabel"))
-                            }
-                        }
-                        HorizontalDivider()
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedButton(
-                                onClick = { repository.openRendererAdvancedDialog(context) },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(tr("Nâng cao (SFPEW)", "Advanced (SFPEW)"))
-                            }
-                            OutlinedButton(
-                                onClick = { repository.refreshRenderers(context) },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(tr("Làm mới", "Refresh"))
+                                OutlinedButton(
+                                    onClick = { repository.openRendererAdvancedDialog(context) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(tr("Nâng cao (SFPEW)", "Advanced (SFPEW)"))
+                                }
+                                OutlinedButton(
+                                    onClick = { repository.refreshRenderers(context) },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Làm mới", "Refresh"))
+                                }
                             }
                         }
                     }
@@ -325,18 +362,6 @@ fun SettingsScreen(
                             }
                             vulkanCheckResult?.let { res ->
                                 Text(res, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-
-                    SettingsSectionCard("Graphics Backend") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("default", "opengl", "vulkan").forEach { backend ->
-                                FilterChip(
-                                    selected = settings.graphicsBackend == backend,
-                                    onClick = { onUpdateGlobalSetting { graphicsBackend = backend } },
-                                    label = { Text(backend.uppercase()) }
-                                )
                             }
                         }
                     }
