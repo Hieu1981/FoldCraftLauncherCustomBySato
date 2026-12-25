@@ -948,6 +948,45 @@ def patch_save_rs(root: pathlib.Path) -> None:
     p.write_text(src.replace(old_lock, new_lock, 1), encoding="utf-8")
 
 
+def patch_dns_srv(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-protocol/src/resolver/dns.rs"
+    src = p.read_text(encoding="utf-8")
+    old_fn = """#[cfg(unix)]
+pub(super) fn system_name_servers() -> Vec<SocketAddr> {
+    std::fs::read_to_string("/etc/resolv.conf")
+        .map_or_else(|_| Vec::new(), |conf| name_servers(&conf))
+}"""
+    new_fn = """#[cfg(unix)]
+pub(super) fn system_name_servers() -> Vec<SocketAddr> {
+    let mut servers = std::fs::read_to_string("/etc/resolv.conf")
+        .map_or_else(|_| Vec::new(), |conf| name_servers(&conf));
+    #[cfg(target_os = "android")]
+    {
+        if let Ok(env_dns) = std::env::var("FCL_DNS_SERVERS") {
+            for part in env_dns.split(',') {
+                let s = part.trim();
+                if let Ok(ip) = s.parse::<std::net::IpAddr>() {
+                    let addr = SocketAddr::new(ip, 53);
+                    if !servers.contains(&addr) {
+                        servers.push(addr);
+                    }
+                }
+            }
+        }
+        for fallback in ["1.1.1.1:53", "8.8.8.8:53", "1.0.0.1:53", "8.8.4.4:53"] {
+            if let Ok(addr) = fallback.parse::<SocketAddr>() {
+                if !servers.contains(&addr) {
+                    servers.push(addr);
+                }
+            }
+        }
+    }
+    servers
+}"""
+    assert old_fn in src, "old system_name_servers not found in resolver/dns.rs"
+    p.write_text(src.replace(old_fn, new_fn, 1), encoding="utf-8")
+
+
 def main() -> None:
     root = pathlib.Path(sys.argv[1]).resolve()
     patch_mod_rs(root)
@@ -958,7 +997,8 @@ def main() -> None:
     patch_gfx_rs(root)
     patch_game_android_rs(root)
     patch_save_rs(root)
-    print("Successfully patched Horizon Android (AudioTrack + FCL account/skin + FCL JNI input + screen-on fix + Android save lock + no launcher UI)!")
+    patch_dns_srv(root)
+    print("Successfully patched Horizon Android (AudioTrack + FCL account/skin + FCL JNI input + screen-on fix + Android save lock + DNS SRV + no launcher UI)!")
 
 
 if __name__ == "__main__":

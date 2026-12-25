@@ -74,6 +74,106 @@ public class HorizonActivity extends NativeActivity {
 
     private static volatile HorizonActivity activeInstance;
     private boolean fclKeyboardForced;
+    private volatile boolean logTailRunning;
+
+    public static void applyWindowResolution(int width, int height, int screenW, int screenH) {
+        HorizonActivity act = activeInstance;
+        if (act == null || act.isFinishing() || act.isDestroyed()) {
+            return;
+        }
+        act.runOnUiThread(() -> {
+            try {
+                if (width >= screenW && height >= screenH) {
+                    act.getWindow().setLayout(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT);
+                } else {
+                    act.getWindow().setGravity(android.view.Gravity.CENTER);
+                    act.getWindow().setLayout(width, height);
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void exportActiveDnsServers() {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                return;
+            }
+            android.net.Network net = cm.getActiveNetwork();
+            if (net == null) {
+                return;
+            }
+            android.net.LinkProperties lp = cm.getLinkProperties(net);
+            if (lp == null) {
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (java.net.InetAddress addr : lp.getDnsServers()) {
+                String host = addr.getHostAddress();
+                if (host != null && !host.isEmpty()) {
+                    if (sb.length() > 0) sb.append(',');
+                    sb.append(host);
+                }
+            }
+            if (sb.length() > 0) {
+                android.system.Os.setenv("FCL_DNS_SERVERS", sb.toString(), true);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void startLogTailer() {
+        if (logTailRunning) {
+            return;
+        }
+        logTailRunning = true;
+        final java.io.File logFile = new java.io.File(getFilesDir(), "game/logs/latest.log");
+        Thread t = new Thread(() -> {
+            long pos = 0L;
+            while (logTailRunning && !isFinishing() && !isDestroyed()) {
+                try {
+                    if (logFile.exists()) {
+                        long len = logFile.length();
+                        if (len < pos) {
+                            pos = 0L; // log rotated/recreated
+                        } else if (pos == 0L && len > 16384L) {
+                            pos = len - 16384L; // skip very old lines on initial attach
+                        }
+                        if (len > pos) {
+                            try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(logFile, "r")) {
+                                raf.seek(pos);
+                                int toRead = (int) Math.min(len - pos, 65536L);
+                                byte[] buf = new byte[toRead];
+                                int read = raf.read(buf, 0, toRead);
+                                if (read > 0) {
+                                    pos += read;
+                                    final String chunk = new String(buf, 0, read, java.nio.charset.StandardCharsets.UTF_8);
+                                    if (gameMenu != null) {
+                                        gameMenu.appendHorizonLog(chunk);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Thread.sleep(300L);
+                } catch (InterruptedException ie) {
+                    break;
+                } catch (Throwable ignored) {
+                    try {
+                        Thread.sleep(500L);
+                    } catch (InterruptedException ie) {
+                        break;
+                    }
+                }
+            }
+        }, "horizon-log-tailer");
+        t.setDaemon(true);
+        t.start();
+    }
 
     public static void toggleKeyboardFromFcl() {
         HorizonActivity act = activeInstance;
@@ -141,6 +241,7 @@ public class HorizonActivity extends NativeActivity {
         if (activeInstance == this) {
             activeInstance = null;
         }
+        logTailRunning = false;
         com.tungsten.fclauncher.bridge.FCLBridge.horizonSink = null;
         if (splashHandler != null) {
             splashHandler.removeCallbacksAndMessages(null);
@@ -176,6 +277,7 @@ public class HorizonActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle state) {
         activeInstance = this;
+        exportActiveDnsServers();
         final Thread.UncaughtExceptionHandler prevHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             try {
@@ -236,6 +338,7 @@ public class HorizonActivity extends NativeActivity {
                 }
                 getWindowManager().addView(gameMenu.getLayout(), params);
                 overlayAttached = true;
+                startLogTailer();
                 attachSplashOverlay();
             } catch (Throwable t) {
                 try {

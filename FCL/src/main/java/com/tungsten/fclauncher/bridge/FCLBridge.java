@@ -89,6 +89,7 @@ public class FCLBridge {
         void onLookDelta(float dx, float dy);
         int getFps();
         default void toggleKeyboard() {}
+        default void setWindowSize(int width, int height) {}
     }
 
     private static volatile boolean nativeLoadDisabled = false;

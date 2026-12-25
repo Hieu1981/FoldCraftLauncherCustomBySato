@@ -25,6 +25,10 @@ public class HorizonFclBridge extends FCLBridge {
     private float lastPointerX = -1f;
     private float lastPointerY = -1f;
     private int debugEventsLeft = 30;
+    private static volatile int screenW = 1;
+    private static volatile int screenH = 1;
+    private static volatile float pointerScaleX = 1f;
+    private static volatile float pointerScaleY = 1f;
 
     static {
         FCLBridge.disableNativeLoad();
@@ -43,11 +47,26 @@ public class HorizonFclBridge extends FCLBridge {
             public void toggleKeyboard() {
                 HorizonActivity.toggleKeyboardFromFcl();
             }
+
+            @Override
+            public void setWindowSize(int width, int height) {
+                if (width > 0 && height > 0 && screenW > 0 && screenH > 0) {
+                    pointerScaleX = (float) width / (float) screenW;
+                    pointerScaleY = (float) height / (float) screenH;
+                    HorizonActivity.applyWindowResolution(width, height, screenW, screenH);
+                }
+            }
         };
     }
 
     public HorizonFclBridge(Activity activity, String controllerId) {
         super();
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        screenW = Math.max(1, dm.widthPixels);
+        screenH = Math.max(1, dm.heightPixels);
+        pointerScaleX = 1f;
+        pointerScaleY = 1f;
         setScaleFactor(1.0);
         setGameDir(new File(activity.getFilesDir(), "game").getAbsolutePath());
         setController(controllerId != null && !controllerId.isEmpty() ? controllerId : "00000000");
@@ -103,9 +122,11 @@ public class HorizonFclBridge extends FCLBridge {
 
     @Override
     public void pushEventPointer(float x, float y) {
-        lastPointerX = x;
-        lastPointerY = y;
-        HorizonActivity.nativeFclCursorPos(x, y);
+        float sx = x * pointerScaleX;
+        float sy = y * pointerScaleY;
+        lastPointerX = sx;
+        lastPointerY = sy;
+        HorizonActivity.nativeFclCursorPos(sx, sy);
     }
 
     @Override
@@ -127,6 +148,10 @@ public class HorizonFclBridge extends FCLBridge {
 
     @Override
     public void pushEventWindow(int width, int height) {
-        // Window sizing is handled directly by Android NativeActivity / winit.
+        if (width > 0 && height > 0 && screenW > 0 && screenH > 0) {
+            pointerScaleX = (float) width / (float) screenW;
+            pointerScaleY = (float) height / (float) screenH;
+            HorizonActivity.applyWindowResolution(width, height, screenW, screenH);
+        }
     }
 }
