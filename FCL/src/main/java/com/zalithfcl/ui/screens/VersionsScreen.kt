@@ -218,10 +218,16 @@ fun VersionsScreen(
                 Box(modifier = Modifier.fillMaxSize()) {
 
     var listFilter by remember { mutableStateOf("all") }
-    val loaderMap = remember(versions) {
-        versions.associate { item ->
-            item.id to runCatching { repository.getInstalledLoaders(item.id).filter { it.version != null } }.getOrDefault(emptyList())
+    var loaderMap by remember { mutableStateOf<Map<String, List<InstalledComponentInfo>>>(emptyMap()) }
+    LaunchedEffect(versions) {
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            versions.associate { item ->
+                item.id to runCatching {
+                    repository.getInstalledLoaders(item.id).filter { it.version != null }
+                }.getOrDefault(emptyList())
+            }
         }
+        loaderMap = loaded
     }
     val vanillaCount = remember(versions, loaderMap) { versions.count { loaderMap[it.id].isNullOrEmpty() } }
     val moddedCount = remember(versions, loaderMap) { versions.count { !loaderMap[it.id].isNullOrEmpty() } }

@@ -66,8 +66,12 @@ class SplashActivity : FCLActivity() {
         binding = ActivitySplashBinding.inflate(layoutInflater)
         sharedPreferences = getSharedPreferences("launcher", MODE_PRIVATE)
         setContentView(binding.root)
-        ImageUtil.loadInto(
-            binding.background, ThemeEngine.getInstance().getTheme().getBackground(this)
+        val isNight = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        binding.background.setImageDrawable(null)
+        binding.background.setBackgroundColor(
+            if (isNight) android.graphics.Color.rgb(18, 20, 26)
+            else android.graphics.Color.rgb(244, 244, 248)
         )
         // 启动流程第一步：确认用户协议与隐私政策。同意前不申请权限、不联网
         if (LegalAgreement.isAccepted(this)) {
@@ -167,7 +171,11 @@ class SplashActivity : FCLActivity() {
             }
             startActivity(
                 handleModpack(Intent(this@SplashActivity, com.zalithfcl.ZalithMainActivity::class.java)),
-                ActivityOptionsCompat.makeCustomAnimation(this@SplashActivity, 0, 0).toBundle()
+                ActivityOptionsCompat.makeCustomAnimation(
+                    this@SplashActivity,
+                    android.R.anim.fade_in,
+                    android.R.anim.fade_out
+                ).toBundle()
             )
             finish()
         }
