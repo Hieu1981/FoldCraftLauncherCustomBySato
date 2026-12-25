@@ -1,5 +1,6 @@
 package com.zalithfcl.ui.screens
 
+import com.zalithfcl.ui.i18n.UiI18n
 import com.zalithfcl.ui.i18n.tr
 
 import android.graphics.BitmapFactory
@@ -405,7 +406,7 @@ fun VersionsScreen(
                     ) {
                         Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                         Text("Chưa có phiên bản Minecraft nào", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
-                        Text("Bấm \"Cài game mới\" để tải Minecraft qua nhân FCL", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                        Text(tr("Bấm \"Cài game mới\" để tải Minecraft qua nhân FCL", "Tap \"Install game\" to download Minecraft"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
             } else {
@@ -478,7 +479,7 @@ fun VersionsScreen(
                                     Icon(Icons.Rounded.Edit, contentDescription = "Đổi tên")
                                 }
                                 IconButton(onClick = { deleteTarget = item }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
+                                    Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa", "Delete"), tint = MaterialTheme.colorScheme.error)
                                 }
                                 FilledTonalButton(
                                     onClick = { onLaunchVersion(item.id) },
@@ -512,10 +513,10 @@ fun VersionsScreen(
             confirmButton = {
                 Button(onClick = {
                     if (repository.renameVersion(target.id, renameText)) renameTarget = null
-                }) { Text("Lưu") }
+                }) { Text(tr("Lưu", "Save")) }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text("Hủy") }
+                TextButton(onClick = { renameTarget = null }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -529,10 +530,10 @@ fun VersionsScreen(
                 Button(onClick = {
                     repository.deleteVersion(target.id)
                     deleteTarget = null
-                }) { Text("Xóa") }
+                }) { Text(tr("Xóa", "Delete")) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("Hủy") }
+                TextButton(onClick = { deleteTarget = null }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -583,7 +584,7 @@ fun VersionsScreen(
                 }) { Text("Thêm") }
             },
             dismissButton = {
-                TextButton(onClick = { showAddProfile = false }) { Text("Hủy") }
+                TextButton(onClick = { showAddProfile = false }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -687,7 +688,7 @@ private fun VersionSettingsView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại") }
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = tr("Quay lại", "Back")) }
             Text(
                 "Quản lý phiên bản - $tabTitle",
                 style = MaterialTheme.typography.titleMedium,
@@ -810,9 +811,9 @@ private fun VersionSettingsView(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { activeTab = "worlds" }, shape = RoundedCornerShape(50)) { Text("Thế giới") }
+                                    OutlinedButton(onClick = { activeTab = "worlds" }, shape = RoundedCornerShape(50)) { Text(tr("Thế giới", "Worlds")) }
                                     OutlinedButton(onClick = { activeTab = "resourcepacks" }, shape = RoundedCornerShape(50)) { Text("Resource pack") }
-                                    OutlinedButton(onClick = { activeTab = "shaderpacks" }, shape = RoundedCornerShape(50)) { Text("Shader") }
+                                    OutlinedButton(onClick = { activeTab = "shaderpacks" }, shape = RoundedCornerShape(50)) { Text(tr("Shader", "Shaders")) }
                                     OutlinedButton(onClick = { activeTab = "mods" }, shape = RoundedCornerShape(50)) { Text("Mod") }
                                 }
                             }
@@ -828,7 +829,7 @@ private fun VersionSettingsView(
                             "mods" -> "Chưa có mod nào"
                             "worlds" -> "Chưa có thế giới nào"
                             "resourcepacks" -> "Chưa có gói tài nguyên"
-                            else -> "Chưa có gói shader"
+                            else -> tr("Chưa có gói shader", "No shaderpacks")
                         }
                         val subDir = remember(runDir, folderName) { runDir?.let { java.io.File(it, folderName) } }
                         val q = resQuery.trim().lowercase()
@@ -849,7 +850,7 @@ private fun VersionSettingsView(
                                     OutlinedTextField(
                                         value = resQuery,
                                         onValueChange = { resQuery = it },
-                                        placeholder = { Text("Tìm kiếm") },
+                                        placeholder = { Text(tr("Tìm kiếm", "Search")) },
                                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                         singleLine = true,
                                         shape = RoundedCornerShape(50),
@@ -861,7 +862,7 @@ private fun VersionSettingsView(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Text(" Nhập", style = MaterialTheme.typography.labelMedium)
+                                        Text(tr(" Nhập", " Import"), style = MaterialTheme.typography.labelMedium)
                                     }
                                     if (activeTab != "worlds") {
                                         FilledTonalButton(
@@ -870,11 +871,11 @@ private fun VersionSettingsView(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                                         ) {
                                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Text(" Tải xuống", style = MaterialTheme.typography.labelMedium)
+                                            Text(tr(" Tải xuống", " Download"), style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                     IconButton(onClick = { resTick++ }) {
-                                        Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
+                                        Icon(Icons.Rounded.Refresh, contentDescription = tr("Làm mới", "Refresh"))
                                     }
                                 }
                                 if (activeTab == "mods" && !hasModLoader) {
@@ -888,13 +889,13 @@ private fun VersionSettingsView(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                            Text("Phiên bản này không có mod loader, không dùng mod được", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                            Text(tr("Phiên bản này không có mod loader, không dùng mod được", "This version has no mod loader and cannot load mods"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                         }
                                     }
                                 }
                                 if (horizonSupported && activeTab != "mods") {
                                     Text(
-                                        "Dùng chung giữa Minecraft gốc và Horizon Rust.",
+                                        tr("Dùng chung giữa Minecraft gốc và Horizon Rust.", "Shared between vanilla Minecraft and Horizon Rust."),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -932,10 +933,10 @@ private fun VersionSettingsView(
                                                 val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
                                                 if (ok) {
                                                     resTick++
-                                                    android.widget.Toast.makeText(loaderCtx, "Đã xóa ${file.name}", android.widget.Toast.LENGTH_SHORT).show()
+                                                    android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã xóa ${file.name}", "Deleted ${file.name}"), android.widget.Toast.LENGTH_SHORT).show()
                                                 }
                                             }) {
-                                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa", "Delete"), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                             }
                                         }
                                     }
@@ -949,14 +950,14 @@ private fun VersionSettingsView(
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Horizon Rust (MC 26.3 Native)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    "Đồng bộ trực tiếp saves, resourcepacks, shaderpacks và screenshots với thư mục phiên bản gốc: ${runDir?.absolutePath.orEmpty()}",
+                                    tr("Đồng bộ trực tiếp saves, resourcepacks, shaderpacks và screenshots với thư mục phiên bản gốc: ${runDir?.absolutePath.orEmpty()}", "Syncs saves, resourcepacks, shaderpacks and screenshots directly with: ${runDir?.absolutePath.orEmpty()}"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Backend đồ họa", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                        Text("Vulkan (nhanh) hoặc OpenGL (tương thích)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(tr("Backend đồ họa", "Graphics Backend"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text(tr("Vulkan (nhanh) hoặc OpenGL (tương thích)", "Vulkan (fast) or OpenGL (compatible)"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         FilterChip(
@@ -979,8 +980,8 @@ private fun VersionSettingsView(
                                 }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("Tắt HDR10 & Ray Queries", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                        Text("Khuyên bật trên Adreno 830 / Android 17 để tránh crash Vulkan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(tr("Tắt HDR10 & Ray Queries", "Disable HDR10 & Ray Queries"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text(tr("Khuyên bật trên Adreno 830 / Android 17 để tránh crash Vulkan", "Recommended on Adreno 830 / Android 17 to prevent Vulkan crashes"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Switch(
                                         checked = horizonSafeVulkan,
@@ -997,10 +998,10 @@ private fun VersionSettingsView(
                                 ) {
                                     Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Khởi chạy Horizon Rust (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})")
+                                    Text(tr("Khởi chạy Horizon Rust (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})", "Launch Horizon Rust (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})"))
                                 }
                                 Text(
-                                    "Nguồn tải riêng của Horizon: horizon-rust.github.io/horizon-mods/index.json (đã tự động lọc gói tương thích Android: .hshader, .zip shaderpack/resourcepack, .hmod WASM/content).",
+                                    tr("Nguồn tải riêng của Horizon: horizon-rust.github.io/horizon-mods/index.json (đã tự động lọc gói tương thích Android: .hshader, .zip shaderpack/resourcepack, .hmod WASM/content).", "Horizon registry: horizon-rust.github.io/horizon-mods/index.json (auto-filtered for Android: .hshader, .zip packs, .hmod WASM/content)."),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1043,7 +1044,7 @@ private fun VersionSettingsView(
                                 val out = java.io.File(targetDir, name)
                                 cr.openInputStream(uri)?.use { input ->
                                     out.outputStream().use { output -> input.copyTo(output) }
-                                } ?: error("Không đọc được tệp đã chọn")
+                                } ?: error(UiI18n.tr("Không đọc được tệp đã chọn", "Cannot read selected file"))
                                 name
                             }.getOrNull()
                         }
@@ -1065,9 +1066,9 @@ private fun VersionSettingsView(
                                     val saved = copyUriToDir(uri, dir)
                                     if (saved != null) {
                                         hzInstalledTick++
-                                        android.widget.Toast.makeText(loaderCtx, "Đã cài $saved vào shaderpacks", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã cài $saved vào shaderpacks", "Installed $saved to shaderpacks"), android.widget.Toast.LENGTH_SHORT).show()
                                     } else {
-                                        android.widget.Toast.makeText(loaderCtx, "Không thể cài tệp đã chọn", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Không thể cài tệp đã chọn", "Failed to install selected file"), android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 lower.endsWith(".hmod") -> {
@@ -1077,16 +1078,16 @@ private fun VersionSettingsView(
                                         val modId = repository.readHorizonModId(java.io.File(dir, saved))
                                         if (modId != null) repository.setHorizonModEnabled(modId, true)
                                         hzInstalledTick++
-                                        android.widget.Toast.makeText(loaderCtx, "Đã cài & bật $saved vào horizon-mods", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã cài & bật $saved vào horizon-mods", "Installed & enabled $saved in horizon-mods"), android.widget.Toast.LENGTH_SHORT).show()
                                     } else {
-                                        android.widget.Toast.makeText(loaderCtx, "Không thể cài tệp đã chọn", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Không thể cài tệp đã chọn", "Failed to install selected file"), android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 lower.endsWith(".zip") -> {
                                     hzPendingZipUri = uri
                                 }
                                 else -> {
-                                    android.widget.Toast.makeText(loaderCtx, "Chỉ hỗ trợ tệp .hshader, .hmod hoặc .zip", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Chỉ hỗ trợ tệp .hshader, .hmod hoặc .zip", "Only .hshader, .hmod, or .zip files are supported"), android.widget.Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -1095,15 +1096,15 @@ private fun VersionSettingsView(
                             val zipUri = hzPendingZipUri!!
                             AlertDialog(
                                 onDismissRequest = { hzPendingZipUri = null },
-                                title = { Text("Chọn loại gói .zip") },
-                                text = { Text("Bạn muốn cài tệp .zip này làm Shaderpack hay Resource Pack?") },
+                                title = { Text(tr("Chọn loại gói .zip", "Select .zip pack type")) },
+                                text = { Text(tr("Bạn muốn cài tệp .zip này làm Shaderpack hay Resource Pack?", "Install this .zip as a Shaderpack or Resource Pack?")) },
                                 confirmButton = {
                                     TextButton(onClick = {
                                         val saved = copyUriToDir(zipUri, repository.horizonItemTargetDir(versionId, "shaderpack"))
                                         hzPendingZipUri = null
                                         if (saved != null) {
                                             hzInstalledTick++
-                                            android.widget.Toast.makeText(loaderCtx, "Đã cài $saved vào shaderpacks", android.widget.Toast.LENGTH_SHORT).show()
+                                            android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã cài $saved vào shaderpacks", "Installed $saved to shaderpacks"), android.widget.Toast.LENGTH_SHORT).show()
                                         }
                                     }) { Text("Shaderpack") }
                                 },
@@ -1113,7 +1114,7 @@ private fun VersionSettingsView(
                                         hzPendingZipUri = null
                                         if (saved != null) {
                                             hzInstalledTick++
-                                            android.widget.Toast.makeText(loaderCtx, "Đã cài $saved vào resourcepacks", android.widget.Toast.LENGTH_SHORT).show()
+                                            android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã cài $saved vào resourcepacks", "Installed $saved to resourcepacks"), android.widget.Toast.LENGTH_SHORT).show()
                                         }
                                     }) { Text("Resource Pack") }
                                 }
@@ -1126,7 +1127,7 @@ private fun VersionSettingsView(
                             val res = repository.fetchHorizonRegistry(forceRefresh = hzRefreshTick > 0)
                             hzLoading = false
                             res.onSuccess { hzItems = it }
-                                .onFailure { hzError = it.message ?: "Không tải được kho Horizon" }
+                                .onFailure { hzError = it.message ?: UiI18n.tr("Không tải được kho Horizon", "Failed to load Horizon registry") }
                         }
 
                         val filteredHz = remember(hzItems, hzKind, hzQuery) {
@@ -1187,7 +1188,7 @@ private fun VersionSettingsView(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        "Quản lý đã cài (Horizon)",
+                                        tr("Quản lý đã cài (Horizon)", "Installed Manager (Horizon)"),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.weight(1f)
@@ -1196,14 +1197,14 @@ private fun VersionSettingsView(
                                         onClick = {
                                             hzUpdateChecked = true
                                             hzRefreshTick++
-                                            android.widget.Toast.makeText(loaderCtx, "Đang kiểm tra cập nhật từ kho Horizon...", android.widget.Toast.LENGTH_SHORT).show()
+                                            android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đang kiểm tra cập nhật từ kho Horizon...", "Checking Horizon registry for updates..."), android.widget.Toast.LENGTH_SHORT).show()
                                         },
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Cập nhật", style = MaterialTheme.typography.labelSmall)
+                                        Text(tr("Cập nhật", "Update"), style = MaterialTheme.typography.labelSmall)
                                     }
                                     FilledTonalButton(
                                         onClick = { hzFilePicker.launch(arrayOf("*/*")) },
@@ -1212,7 +1213,7 @@ private fun VersionSettingsView(
                                     ) {
                                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Cài bằng tệp", style = MaterialTheme.typography.labelSmall)
+                                        Text(tr("Cài bằng tệp", "Import file"), style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                                 Row(
@@ -1222,7 +1223,7 @@ private fun VersionSettingsView(
                                     listOf(
                                         "shaderpacks" to "Shaderpacks",
                                         "horizon-mods" to "Mod (.hmod)",
-                                        "resourcepacks" to "Tài nguyên"
+                                        "resourcepacks" to tr("Tài nguyên", "Resources")
                                     ).forEach { (key, label) ->
                                         FilterChip(
                                             selected = hzManageFolder == key,
@@ -1233,7 +1234,7 @@ private fun VersionSettingsView(
                                 }
                                 if (installedFiles.isEmpty()) {
                                     Text(
-                                        "Chưa có tệp nào trong mục này.",
+                                        tr("Chưa có tệp nào trong mục này.", "No files installed here."),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1271,10 +1272,10 @@ private fun VersionSettingsView(
                                                 )
                                                 Text(
                                                     (if (sizeKb >= 1024) "${sizeKb / 1024} MB" else "$sizeKb KB") +
-                                                        (if (isModFolder && modId != null) (if (modEnabled) " • Đã bật" else " • Đang tắt") else "") +
+                                                        (if (isModFolder && modId != null) (if (modEnabled) tr(" • Đã bật", " • Enabled") else tr(" • Đang tắt", " • Disabled")) else "") +
                                                         when {
-                                                            hasNewer -> " • Có bản mới v${match!!.version}"
-                                                            hzUpdateChecked && match != null -> " • Đã mới nhất (v${match.version})"
+                                                            hasNewer -> tr(" • Có bản mới v${match!!.version}", " • Update v${match!!.version}")
+                                                            hzUpdateChecked && match != null -> tr(" • Đã mới nhất (v${match.version})", " • Up to date (v${match.version})")
                                                             else -> ""
                                                         },
                                                     style = MaterialTheme.typography.labelSmall,
@@ -1303,9 +1304,9 @@ private fun VersionSettingsView(
                                                                     file.delete()
                                                                 }
                                                                 hzInstalledTick++
-                                                                android.widget.Toast.makeText(loaderCtx, "Đã cập nhật ${match.name} v${match.version}", android.widget.Toast.LENGTH_SHORT).show()
+                                                                android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã cập nhật ${match.name} v${match.version}", "Updated ${match.name} v${match.version}"), android.widget.Toast.LENGTH_SHORT).show()
                                                             }.onFailure { err ->
-                                                                android.widget.Toast.makeText(loaderCtx, "Lỗi cập nhật: ${err.message}", android.widget.Toast.LENGTH_LONG).show()
+                                                                android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Lỗi cập nhật: ${err.message}", "Update failed: ${err.message}"), android.widget.Toast.LENGTH_LONG).show()
                                                             }
                                                         }
                                                     },
@@ -1315,19 +1316,19 @@ private fun VersionSettingsView(
                                                     if (hzDownloadingId == "upd_${match.id}") {
                                                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                                     } else {
-                                                        Text("Cập nhật", style = MaterialTheme.typography.labelSmall)
+                                                        Text(tr("Cập nhật", "Update"), style = MaterialTheme.typography.labelSmall)
                                                     }
                                                 }
                                             }
                                             IconButton(onClick = {
                                                 if (file.delete()) {
                                                     hzInstalledTick++
-                                                    android.widget.Toast.makeText(loaderCtx, "Đã xóa ${file.name}", android.widget.Toast.LENGTH_SHORT).show()
+                                                    android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã xóa ${file.name}", "Deleted ${file.name}"), android.widget.Toast.LENGTH_SHORT).show()
                                                 } else {
-                                                    android.widget.Toast.makeText(loaderCtx, "Không thể xóa ${file.name}", android.widget.Toast.LENGTH_SHORT).show()
+                                                    android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Không thể xóa ${file.name}", "Could not delete ${file.name}"), android.widget.Toast.LENGTH_SHORT).show()
                                                 }
                                             }) {
-                                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
+                                                Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa", "Delete"), tint = MaterialTheme.colorScheme.error)
                                             }
                                         }
                                     }
@@ -1346,7 +1347,7 @@ private fun VersionSettingsView(
                                         modifier = Modifier.weight(1f)
                                     )
                                     IconButton(onClick = { hzRefreshTick++ }) {
-                                        Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
+                                        Icon(Icons.Rounded.Refresh, contentDescription = tr("Làm mới", "Refresh"))
                                     }
                                 }
                                 Row(
@@ -1358,7 +1359,7 @@ private fun VersionSettingsView(
                                         "shaderpack" to "Shaderpack (.zip)",
                                         "mod" to "Mod (.hmod)",
                                         "modpack" to "Modpack (.hpack)",
-                                        "resourcepack" to "Tài nguyên (.zip)"
+                                        "resourcepack" to tr("Tài nguyên (.zip)", "Resources (.zip)")
                                     ).forEach { (kindKey, label) ->
                                         FilterChip(
                                             selected = hzKind == kindKey,
@@ -1376,7 +1377,7 @@ private fun VersionSettingsView(
                                         hzQuery = it
                                         hzPage = 0
                                     },
-                                    label = { Text("Tìm shader / mod Horizon...") },
+                                    label = { Text(tr("Tìm shader / mod Horizon...", "Search Horizon shaders / mods...")) },
                                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
@@ -1389,15 +1390,15 @@ private fun VersionSettingsView(
                                     ) {
                                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                         Spacer(Modifier.width(10.dp))
-                                        Text("Đang tải kho Horizon...", style = MaterialTheme.typography.bodyMedium)
+                                        Text(tr("Đang tải kho Horizon...", "Loading Horizon registry..."), style = MaterialTheme.typography.bodyMedium)
                                     }
                                     hzError != null -> Text(
-                                        "Lỗi: $hzError",
+                                        tr("Lỗi: $hzError", "Error: $hzError"),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error
                                     )
                                     filteredHz.isEmpty() -> Text(
-                                        "Không tìm thấy mục nào phù hợp.",
+                                        tr("Không tìm thấy mục nào phù hợp.", "No matching items found."),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1452,13 +1453,13 @@ private fun VersionSettingsView(
                                                                 hzInstalledTick++
                                                                 android.widget.Toast.makeText(
                                                                     loaderCtx,
-                                                                    "Đã tải ${item.name}",
+                                                                    UiI18n.tr("Đã tải ${item.name}", "Downloaded ${item.name}"),
                                                                     android.widget.Toast.LENGTH_SHORT
                                                                 ).show()
                                                             }.onFailure { err ->
                                                                 android.widget.Toast.makeText(
                                                                     loaderCtx,
-                                                                    "Lỗi tải: ${err.message}",
+                                                                    UiI18n.tr("Lỗi tải: ${err.message}", "Download failed: ${err.message}"),
                                                                     android.widget.Toast.LENGTH_LONG
                                                                 ).show()
                                                             }
@@ -1470,7 +1471,7 @@ private fun VersionSettingsView(
                                                     if (hzDownloadingId == item.id) {
                                                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                                     } else {
-                                                        Text(if (installed) "Cài lại" else "Tải về", style = MaterialTheme.typography.labelMedium)
+                                                        Text(if (installed) tr("Cài lại", "Reinstall") else tr("Tải về", "Download"), style = MaterialTheme.typography.labelMedium)
                                                     }
                                                 }
                                             }
@@ -1487,7 +1488,7 @@ private fun VersionSettingsView(
                                                 shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                             ) {
-                                                Text("← Trước")
+                                                Text(tr("← Trước", "← Prev"))
                                             }
                                             Text(
                                                 "Trang ${hzSafePage + 1} / $hzTotalPages (${filteredHz.size})",
@@ -1500,7 +1501,7 @@ private fun VersionSettingsView(
                                                 shape = RoundedCornerShape(10.dp),
                                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                             ) {
-                                                Text("Sau →")
+                                                Text(tr("Sau →", "Next →"))
                                             }
                                         }
                                     }
@@ -1517,7 +1518,7 @@ private fun VersionSettingsView(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(tr("Dùng cài đặt toàn cục (Global)", "Use global settings"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Tắt để cấu hình riêng RAM, Java, Renderer, Vulkan cho bản này", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Tắt để cấu hình riêng RAM, Java, Renderer, Vulkan cho bản này", "Disable to customize RAM, Java, Renderer & Vulkan for this version"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = usesGlobal, onCheckedChange = {
                         usesGlobal = it
@@ -1536,14 +1537,14 @@ private fun VersionSettingsView(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(tr("Mod Loader & Thành phần", "Mod Loader & Components"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Text(
-                            if (activeLoaders.isEmpty()) "Vanilla (Chưa cài Mod Loader) • MC ${versionSummary?.gameVersion.orEmpty()}"
+                            if (activeLoaders.isEmpty()) tr("Vanilla (Chưa cài Mod Loader) • MC ${versionSummary?.gameVersion.orEmpty()}", "Vanilla (No Mod Loader) • MC ${versionSummary?.gameVersion.orEmpty()}")
                             else activeLoaders.joinToString(" • ") { "${it.label} ${it.version}" },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(onClick = { installedLoaders = repository.getInstalledLoaders(versionId) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
+                        Icon(Icons.Rounded.Refresh, contentDescription = tr("Làm mới", "Refresh"))
                     }
                 }
                 Button(
@@ -1578,7 +1579,7 @@ private fun VersionSettingsView(
                     loaderVers = list
                     pickedVer = list.firstOrNull { it.selfVersion == selectedInfo.version } ?: list.firstOrNull()
                 }.onFailure { err ->
-                    errText = err.message ?: "Không tải được danh sách phiên bản"
+                    errText = err.message ?: UiI18n.tr("Không tải được danh sách phiên bản", "Failed to load version list")
                 }
             }
 
@@ -1617,18 +1618,18 @@ private fun VersionSettingsView(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    "Mod Loader & Thành phần (MC $mcVer)",
+                                    tr("Mod Loader & Thành phần (MC $mcVer)", "Mod Loader & Components (MC $mcVer)"),
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    if (activeLoaders.isEmpty()) "Hiện tại: Vanilla (Chưa cài Mod Loader)"
-                                    else "Đang cài: " + activeLoaders.joinToString(" • ") { "${it.label} ${it.version}" },
+                                    if (activeLoaders.isEmpty()) tr("Hiện tại: Vanilla (Chưa cài Mod Loader)", "Current: Vanilla (No Mod Loader)")
+                                    else tr("Đang cài: ", "Installed: ") + activeLoaders.joinToString(" • ") { "${it.label} ${it.version}" },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
-                            TextButton(onClick = { showLoaderManagerDialog = false }) { Text("Đóng") }
+                            TextButton(onClick = { showLoaderManagerDialog = false }) { Text(tr("Đóng", "Close")) }
                         }
 
                         // 2-column body: Left = Versions list + search, Right = Mod Loader options + actions
@@ -1648,7 +1649,7 @@ private fun VersionSettingsView(
                                 OutlinedTextField(
                                     value = loaderSearchDraft,
                                     onValueChange = { loaderSearchDraft = it },
-                                    placeholder = { Text("Tìm phiên bản ${selectedInfo.label}...") },
+                                    placeholder = { Text(tr("Tìm phiên bản ${selectedInfo.label}...", "Search ${selectedInfo.label} version...")) },
                                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
@@ -1666,17 +1667,17 @@ private fun VersionSettingsView(
                                         loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                                Text("Đang tải danh sách ${selectedInfo.label}...")
+                                                Text(tr("Đang tải danh sách ${selectedInfo.label}...", "Loading ${selectedInfo.label} versions..."))
                                             }
                                         }
                                         errText != null -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                                             Text(errText.orEmpty(), color = MaterialTheme.colorScheme.error)
                                         }
                                         loaderVers.isEmpty() -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                                            Text("Không có bản dựng ${selectedInfo.label} nào hỗ trợ Minecraft $mcVer.")
+                                            Text(tr("Không có bản dựng ${selectedInfo.label} nào hỗ trợ Minecraft $mcVer.", "No ${selectedInfo.label} builds support Minecraft $mcVer."))
                                         }
                                         filteredLoaderVers.isEmpty() -> Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                                            Text("Không tìm thấy phiên bản khớp với \"$loaderSearchDraft\".", style = MaterialTheme.typography.bodySmall)
+                                            Text(tr("Không tìm thấy phiên bản khớp với \"$loaderSearchDraft\".", "No versions matching \"$loaderSearchDraft\"."), style = MaterialTheme.typography.bodySmall)
                                         }
                                         else -> LazyColumn(
                                             modifier = Modifier
@@ -1688,8 +1689,8 @@ private fun VersionSettingsView(
                                             items(filteredLoaderVers, key = { it.selfVersion }) { cv ->
                                                 val selected = pickedVer == cv
                                                 val tags = buildList {
-                                                    if (cv.selfVersion == latestVersion) add("Mới nhất")
-                                                    if (cv.selfVersion == selectedInfo.version) add("Đang dùng")
+                                                    if (cv.selfVersion == latestVersion) add(UiI18n.tr("Mới nhất", "Latest"))
+                                                    if (cv.selfVersion == selectedInfo.version) add(UiI18n.tr("Đang dùng", "Installed"))
                                                 }.joinToString(" • ")
                                                 Surface(
                                                     modifier = Modifier
@@ -1731,7 +1732,7 @@ private fun VersionSettingsView(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    "Chọn Mod Loader",
+                                    tr("Chọn Mod Loader", "Select Mod Loader"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -1765,7 +1766,7 @@ private fun VersionSettingsView(
                                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                                     )
                                                     Text(
-                                                        if (info.version != null) "Đang cài: ${info.version}" else "Chưa cài đặt",
+                                                        if (info.version != null) tr("Đang cài: ${info.version}", "Installed: ${info.version}") else tr("Chưa cài đặt", "Not installed"),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = if (info.version != null) MaterialTheme.colorScheme.primary
                                                         else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1799,7 +1800,7 @@ private fun VersionSettingsView(
                                             },
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(12.dp)
-                                        ) { Text("Gỡ", color = MaterialTheme.colorScheme.error) }
+                                        ) { Text(tr("Gỡ", "Remove"), color = MaterialTheme.colorScheme.error) }
                                     }
                                     Button(
                                         enabled = pickedVer != null,
@@ -1812,7 +1813,7 @@ private fun VersionSettingsView(
                                         },
                                         modifier = Modifier.weight(1.4f),
                                         shape = RoundedCornerShape(12.dp)
-                                    ) { Text(if (selectedInfo.version != null) "Cập nhật" else "Cài đặt") }
+                                    ) { Text(if (selectedInfo.version != null) tr("Cập nhật", "Update") else tr("Cài đặt", "Install")) }
                                 }
                             }
                         }
@@ -1825,9 +1826,9 @@ private fun VersionSettingsView(
             var horizonBackend by remember(versionId) { mutableStateOf(repository.getHorizonGraphicsBackend()) }
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Backend đồ họa (MC 26+ / Horizon Rust)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(tr("Backend đồ họa (MC 26+ / Horizon Rust)", "Graphics Backend (MC 26+ / Horizon Rust)"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Chọn API đồ họa khi khởi chạy nhân Horizon Rust (hỗ trợ từ Minecraft 26 trở lên)",
+                        tr("Chọn API đồ họa khi khởi chạy nhân Horizon Rust (hỗ trợ từ Minecraft 26 trở lên)", "Choose graphics API for Horizon Rust (Minecraft 26+)."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1853,7 +1854,7 @@ private fun VersionSettingsView(
                         onClick = { repository.launchHorizon(loaderCtx, horizonBackend) },
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Khởi chạy thẳng bằng Horizon (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})")
+                        Text(tr("Khởi chạy thẳng bằng Horizon (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})", "Launch Horizon (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})"))
                     }
                 }
             }
@@ -1875,14 +1876,14 @@ private fun VersionSettingsView(
                     }
                     val verCtx = LocalContext.current
                     renderers.firstOrNull { it.id == snapshot.rendererId && repository.hasRendererConfig(it) }?.let { r ->
-                        val selectedLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else "${r.name} (Tích hợp)"
+                        val selectedLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else tr("${r.name} (Tích hợp)", "${r.name} (Built-in)")
                         FilledTonalButton(
                             onClick = { repository.openRendererConfigDialog(verCtx, r) },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Cài đặt $selectedLabel")
+                            Text(tr("Cài đặt $selectedLabel", "Configure $selectedLabel"))
                         }
                     }
                     HorizontalDivider()
@@ -1914,8 +1915,8 @@ private fun VersionSettingsView(
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Dùng Vulkan Driver của hệ thống", style = MaterialTheme.typography.titleSmall)
-                            Text("Bật nếu GPU hỗ trợ driver gốc tốt hơn Turnip", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Dùng Vulkan Driver của hệ thống", "Use system Vulkan driver"), style = MaterialTheme.typography.titleSmall)
+                            Text(tr("Bật nếu GPU hỗ trợ driver gốc tốt hơn Turnip", "Enable if stock driver works better than Turnip"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = snapshot.vkDriverSystem, onCheckedChange = { update { isVKDriverSystem = it } })
                     }
@@ -1933,7 +1934,7 @@ private fun VersionSettingsView(
                     }
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Tự động RAM (${snapshot.maxMemoryMb} MB)", style = MaterialTheme.typography.titleSmall)
+                        Text(tr("Tự động RAM (${snapshot.maxMemoryMb} MB)", "Auto RAM (${snapshot.maxMemoryMb} MB)"), style = MaterialTheme.typography.titleSmall)
                         Switch(checked = snapshot.autoMemory, onCheckedChange = { update { isAutoMemory = it } })
                     }
                     if (!snapshot.autoMemory) {
@@ -1946,13 +1947,13 @@ private fun VersionSettingsView(
                     }
                     HorizontalDivider()
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Cách ly thư mục phiên bản", style = MaterialTheme.typography.titleSmall)
+                        Text(tr("Cách ly thư mục phiên bản", "Isolate version directory"), style = MaterialTheme.typography.titleSmall)
                         Switch(checked = snapshot.isolateGameDir, onCheckedChange = { update { isIsolateGameDir = it } })
                     }
                     OutlinedTextField(
                         value = serverIpDraft,
                         onValueChange = { serverIpDraft = it; update { serverIp = it } },
-                        label = { Text("Tự vào Server (IP:Port)") },
+                        label = { Text(tr("Tự vào Server (IP:Port)", "Auto-join server (IP:Port)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -2022,12 +2023,12 @@ private fun LocalModsView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại") }
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = tr("Quay lại", "Back")) }
             Text("Mods: $versionId (${mods.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(onClick = { reload() }) { Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới") }
+            IconButton(onClick = { reload() }) { Icon(Icons.Rounded.Refresh, contentDescription = tr("Làm mới", "Refresh")) }
             Button(onClick = onOpenDownloadMods, shape = RoundedCornerShape(14.dp)) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(" Tải Mod")
+                Text(tr(" Tải Mod", " Download Mods"))
             }
         }
 
@@ -2035,7 +2036,7 @@ private fun LocalModsView(
             OutlinedTextField(
                 value = modSearchQuery,
                 onValueChange = { modSearchQuery = it },
-                placeholder = { Text("Tìm kiếm mod trong phiên bản...") },
+                placeholder = { Text(tr("Tìm kiếm mod trong phiên bản...", "Search installed mods...")) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -2052,7 +2053,7 @@ private fun LocalModsView(
                 Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Chưa có Mod nào trong phiên bản này")
+                    Text(tr("Chưa có Mod nào trong phiên bản này", "No mods installed"))
                 }
             }
         } else if (filteredMods.isEmpty()) {
@@ -2060,7 +2061,7 @@ private fun LocalModsView(
                 Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Không tìm thấy Mod nào khớp với \"$modSearchQuery\"")
+                    Text(tr("Không tìm thấy Mod nào khớp với \"$modSearchQuery\"", "No mods matching \"$modSearchQuery\""))
                 }
             }
         } else {
@@ -2138,7 +2139,7 @@ private fun LocalModsView(
                             IconButton(onClick = { onOpenDownloadMod(mod) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.OpenInNew,
-                                    contentDescription = "Đi tới trang tải mod",
+                                    contentDescription = tr("Đi tới trang tải mod", "Go to download page"),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -2157,7 +2158,7 @@ private fun LocalModsView(
                                     reload()
                                 }
                             }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa", "Delete"), tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }

@@ -1,5 +1,8 @@
 package com.zalithfcl.ui.screens
 
+import com.zalithfcl.ui.i18n.UiI18n
+import com.zalithfcl.ui.i18n.tr
+
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -120,17 +123,17 @@ private enum class DownloadCategory(
     val targetSubFolder: String?,
     val placeholder: String
 ) {
-    GAME("Phiên bản", Icons.Rounded.SportsEsports, null, null, null, "Tìm phiên bản Minecraft (1.21.4, 1.20.1...)"),
-    MOD("Mods", Icons.Rounded.Extension, "mod", 6, "mods", "Tìm Mod (Modrinth / CurseForge)..."),
-    MODPACK("Modpacks", Icons.Rounded.Inventory2, "modpack", 4471, null, "Tìm Modpack (Modrinth / CurseForge)..."),
-    RESOURCE("Tài nguyên", Icons.Rounded.Image, "resourcepack", 12, "resourcepacks", "Tìm Resource Pack..."),
-    SHADERS("Shaders", Icons.Rounded.AutoAwesome, "shader", 6552, "shaderpacks", "Tìm Shader...")
+    GAME("Versions", Icons.Rounded.SportsEsports, null, null, null, "Search Minecraft version (1.21.4, 1.20.1...)"),
+    MOD("Mods", Icons.Rounded.Extension, "mod", 6, "mods", "Search Mods (Modrinth / CurseForge)..."),
+    MODPACK("Modpacks", Icons.Rounded.Inventory2, "modpack", 4471, null, "Search Modpacks (Modrinth / CurseForge)..."),
+    RESOURCE("Resources", Icons.Rounded.Image, "resourcepack", 12, "resourcepacks", "Search Resource Packs..."),
+    SHADERS("Shaders", Icons.Rounded.AutoAwesome, "shader", 6552, "shaderpacks", "Search Shaders...")
 }
 
 private enum class GameVerFilter(val label: String) {
-    RELEASE("Chính thức"),
+    RELEASE("Release"),
     SNAPSHOT("Snapshot"),
-    OLD("Bản cũ")
+    OLD("Old")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -223,7 +226,7 @@ fun DownloadScreen(
                 remoteGameVersions = list
                 lastRemoteVersionsFetchMs = System.currentTimeMillis()
             }.onFailure { err ->
-                errorMessage = "Lỗi tải danh sách Minecraft: ${err.message}"
+                errorMessage = UiI18n.tr("Lỗi tải danh sách Minecraft: ${err.message}", "Failed to load Minecraft list: ${err.message}")
             }
         }
     }
@@ -240,7 +243,7 @@ fun DownloadScreen(
             if (searchPlatform == SearchPlatform.CURSEFORGE && cfKey.isBlank()) {
                 isLoading = false
                 results = emptyList()
-                errorMessage = "Cần CurseForge API Key để tìm trên CurseForge. Nhấn biểu tượng cài đặt nguồn (bên cạnh) để nhập key hoặc chọn nguồn Modrinth."
+                errorMessage = UiI18n.tr("Cần CurseForge API Key để tìm trên CurseForge. Nhấn biểu tượng cài đặt nguồn (bên cạnh) để nhập key hoặc chọn nguồn Modrinth.", "CurseForge API Key required. Tap the source settings icon to enter a key or switch to Modrinth.")
                 return@launch
             }
 
@@ -308,7 +311,7 @@ fun DownloadScreen(
             }.onSuccess { list ->
                 results = list
             }.onFailure { err ->
-                errorMessage = "Không thể kết nối nguồn tìm kiếm: ${err.message}"
+                errorMessage = UiI18n.tr("Không thể kết nối nguồn tìm kiếm: ${err.message}", "Cannot reach search source: ${err.message}")
                 results = emptyList()
             }
             isLoading = false
@@ -330,7 +333,7 @@ fun DownloadScreen(
             res.onSuccess { detail ->
                 projectDetail = detail
             }.onFailure { err ->
-                detailError = "Không tải được chi tiết: ${err.message}"
+                detailError = UiI18n.tr("Không tải được chi tiết: ${err.message}", "Failed to load details: ${err.message}")
             }
         }
     }
@@ -374,7 +377,7 @@ fun DownloadScreen(
             openProjectDetail(resolved)
         } else {
             detailLoading = false
-            detailError = "Không tìm thấy trang chi tiết cho ${target.name} trên Modrinth / CurseForge."
+            detailError = UiI18n.tr("Không tìm thấy trang chi tiết cho ${target.name} trên Modrinth / CurseForge.", "Detail page not found for ${target.name} on Modrinth / CurseForge.")
         }
     }
 
@@ -455,7 +458,7 @@ fun DownloadScreen(
                             modpackNameDraft = project.title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
                             modpackInstallVersion = project to ver
                         } else if (installedVersions.isEmpty()) {
-                            Toast.makeText(context, "Chưa có phiên bản Minecraft nào được cài. Hãy cài 1 phiên bản ở mục Phiên bản trước.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, UiI18n.tr("Chưa có phiên bản Minecraft nào được cài. Hãy cài 1 phiên bản ở mục Phiên bản trước.", "No Minecraft version installed. Please install one first."), Toast.LENGTH_LONG).show()
                         } else {
                             targetInstalledVersion = selectedVersionName ?: installedVersions.firstOrNull()?.id
                             pendingResourceDownload = ver
@@ -489,16 +492,16 @@ fun DownloadScreen(
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = { Text("Tìm kiếm") },
+                            placeholder = { Text(tr("Tìm kiếm", "Search")) },
                             singleLine = true,
                             shape = RoundedCornerShape(24.dp),
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = { loadGameVersions() }) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
+                            Icon(Icons.Rounded.Refresh, contentDescription = tr("Làm mới", "Refresh"))
                         }
                         IconButton(onClick = { showSourceConfigDialog = true }) {
-                            Icon(Icons.Rounded.Tune, contentDescription = "Nguồn tải")
+                            Icon(Icons.Rounded.Tune, contentDescription = tr("Nguồn tải", "Download source"))
                         }
                     }
 
@@ -518,7 +521,7 @@ fun DownloadScreen(
                             ) {
                                 Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
                                 Spacer(modifier = Modifier.height(10.dp))
-                                FilledTonalButton(onClick = { loadGameVersions() }) { Text("Thử lại") }
+                                FilledTonalButton(onClick = { loadGameVersions() }) { Text(tr("Thử lại", "Retry")) }
                             }
                         }
                         else -> {
@@ -560,9 +563,9 @@ fun DownloadScreen(
                                                 Text(item.id, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                                 Text(
                                                     text = when (item.type) {
-                                                        ComponentRemoteVersion.Type.RELEASE -> "Bản phát hành chính thức"
-                                                        ComponentRemoteVersion.Type.SNAPSHOT -> "Bản thử nghiệm (Snapshot)"
-                                                        ComponentRemoteVersion.Type.OLD -> "Bản cổ điển"
+                                                        ComponentRemoteVersion.Type.RELEASE -> tr("Bản phát hành chính thức", "Official release")
+                                                        ComponentRemoteVersion.Type.SNAPSHOT -> tr("Bản thử nghiệm (Snapshot)", "Snapshot")
+                                                        ComponentRemoteVersion.Type.OLD -> tr("Bản cổ điển", "Old release")
                                                         else -> item.type.name
                                                     },
                                                     style = MaterialTheme.typography.bodySmall,
@@ -577,7 +580,7 @@ fun DownloadScreen(
                                                 shape = RoundedCornerShape(12.dp)
                                             ) {
                                                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Text(" Cài đặt")
+                                                Text(tr(" Cài đặt", " Install"))
                                             }
                                         }
                                     }
@@ -622,7 +625,7 @@ fun DownloadScreen(
                                 ) {
                                     Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error)
                                     Spacer(modifier = Modifier.height(10.dp))
-                                    FilledTonalButton(onClick = { performSearch() }) { Text("Thử lại") }
+                                    FilledTonalButton(onClick = { performSearch() }) { Text(tr("Thử lại", "Retry")) }
                                 }
                             }
                             results.isEmpty() -> Surface(
@@ -635,7 +638,7 @@ fun DownloadScreen(
                                     verticalArrangement = Arrangement.Center,
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Text("Không tìm thấy kết quả phù hợp", style = MaterialTheme.typography.titleSmall)
+                                    Text(tr("Không tìm thấy kết quả phù hợp", "No matching results"), style = MaterialTheme.typography.titleSmall)
                                 }
                             }
                             else -> LazyColumn(
@@ -740,7 +743,7 @@ fun DownloadScreen(
                                                 contentColor = MaterialTheme.colorScheme.onPrimary
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Icon(Icons.Rounded.Download, contentDescription = "Tải", modifier = Modifier.size(20.dp))
+                                                    Icon(Icons.Rounded.Download, contentDescription = tr("Tải", "Download"), modifier = Modifier.size(20.dp))
                                                 }
                                             }
                                         }
@@ -762,11 +765,11 @@ fun DownloadScreen(
                         OutlinedTextField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = { Text("Tìm kiếm tên") },
+                            placeholder = { Text(tr("Tìm kiếm tên", "Search by name")) },
                             singleLine = true,
                             trailingIcon = {
                                 IconButton(onClick = { performSearch() }) {
-                                    Icon(Icons.Rounded.Search, contentDescription = "Tìm")
+                                    Icon(Icons.Rounded.Search, contentDescription = tr("Tìm", "Search"))
                                 }
                             },
                             shape = RoundedCornerShape(24.dp),
@@ -794,7 +797,7 @@ fun DownloadScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = filterMcVersion ?: "Phiên bản trò chơi",
+                                            text = filterMcVersion ?: tr("Phiên bản trò chơi", "Game version"),
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (filterMcVersion != null) FontWeight.Bold else FontWeight.Medium,
                                             color = if (filterMcVersion != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -810,7 +813,7 @@ fun DownloadScreen(
                                     if (filterMcVersion != null) {
                                         Icon(
                                             imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Bỏ lọc phiên bản",
+                                            contentDescription = tr("Bỏ lọc phiên bản", "Clear version filter"),
                                             modifier = Modifier
                                                 .size(18.dp)
                                                 .clickable { filterMcVersion = null },
@@ -829,7 +832,7 @@ fun DownloadScreen(
                                         OutlinedTextField(
                                             value = versionSearchDraft,
                                             onValueChange = { versionSearchDraft = it },
-                                            placeholder = { Text("Tìm phiên bản (vd: 1.21.1)") },
+                                            placeholder = { Text(tr("Tìm phiên bản (vd: 1.21.1)", "Search version (e.g. 1.21.1)")) },
                                             singleLine = true,
                                             trailingIcon = {
                                                 if (isFetchingRemoteVersions) {
@@ -844,7 +847,7 @@ fun DownloadScreen(
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.Refresh,
-                                                            contentDescription = "Cập nhật danh sách phiên bản",
+                                                            contentDescription = tr("Cập nhật danh sách phiên bản", "Refresh version list"),
                                                             modifier = Modifier.size(18.dp)
                                                         )
                                                     }
@@ -894,7 +897,7 @@ fun DownloadScreen(
                                                             horizontalArrangement = Arrangement.SpaceBetween
                                                         ) {
                                                             Text(
-                                                                text = "Tất cả",
+                                                                text = tr("Tất cả", "All"),
                                                                 style = MaterialTheme.typography.bodyMedium,
                                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
@@ -938,7 +941,7 @@ fun DownloadScreen(
                                                         )
                                                         if (isActive) {
                                                             Text(
-                                                                text = "Đang dùng",
+                                                                text = tr("Đang dùng", "Active"),
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = MaterialTheme.colorScheme.primary
                                                             )
@@ -954,7 +957,7 @@ fun DownloadScreen(
 
                         // 3. Expandable "Nền tảng tìm kiếm" card
                         FilterAccordionCard(
-                            title = "Nền tảng tìm kiếm",
+                            title = tr("Nền tảng tìm kiếm", "Search platform"),
                             selectedBadge = searchPlatform.label,
                             expanded = expandPlatform,
                             onToggle = { expandPlatform = !expandPlatform }
@@ -972,18 +975,18 @@ fun DownloadScreen(
 
                         // 4. Expandable "Sắp xếp theo" card
                         val sortLabel = when (filterSort) {
-                            "updated" -> "Mới cập nhật"
-                            "relevance" -> "Liên quan"
-                            else -> "Phổ biến"
+                            "updated" -> tr("Mới cập nhật", "Updated")
+                            "relevance" -> tr("Liên quan", "Relevance")
+                            else -> tr("Phổ biến", "Popular")
                         }
                         FilterAccordionCard(
-                            title = "Sắp xếp theo",
+                            title = tr("Sắp xếp theo", "Sort by"),
                             selectedBadge = sortLabel,
                             expanded = expandSort,
                             onToggle = { expandSort = !expandSort }
                         ) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                listOf("downloads" to "Phổ biến", "updated" to "Mới cập nhật", "relevance" to "Liên quan").forEach { (key, label) ->
+                                listOf("downloads" to tr("Phổ biến", "Popular"), "updated" to tr("Mới cập nhật", "Updated"), "relevance" to tr("Liên quan", "Relevance")).forEach { (key, label) ->
                                     FilterChip(
                                         selected = filterSort == key,
                                         onClick = { filterSort = key },
@@ -1009,8 +1012,8 @@ fun DownloadScreen(
                             else -> emptyList()
                         }
                         if (loaderOptions.isNotEmpty()) {
-                            val loaderTitle = if (category == DownloadCategory.SHADERS) "Hỗ trợ Shader" else "Trình khởi chạy mod"
-                            val loaderBadge = loaderOptions.firstOrNull { it.first == filterLoader }?.second ?: "Chưa chọn gì"
+                            val loaderTitle = if (category == DownloadCategory.SHADERS) tr("Hỗ trợ Shader", "Shader loader") else tr("Trình khởi chạy mod", "Mod loader")
+                            val loaderBadge = loaderOptions.firstOrNull { it.first == filterLoader }?.second ?: tr("Chưa chọn gì", "Any")
                             FilterAccordionCard(
                                 title = loaderTitle,
                                 selectedBadge = loaderBadge,
@@ -1021,7 +1024,7 @@ fun DownloadScreen(
                                     FilterChip(
                                         selected = filterLoader == null,
                                         onClick = { filterLoader = null },
-                                        label = { Text("Tất cả") }
+                                        label = { Text(tr("Tất cả", "All")) }
                                     )
                                     loaderOptions.forEach { (key, label) ->
                                         FilterChip(
@@ -1053,7 +1056,7 @@ fun DownloadScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text(" Từ file")
+                                    Text(tr(" Từ file", " From file"))
                                 }
                                 FilledTonalButton(
                                     onClick = {
@@ -1065,7 +1068,7 @@ fun DownloadScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text(" Từ URL")
+                                    Text(tr(" Từ URL", " From URL"))
                                 }
                             }
                         }
@@ -1097,7 +1100,7 @@ fun DownloadScreen(
                         onClick = { previewImageUrl = null },
                         modifier = Modifier.align(Alignment.TopEnd)
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Đóng")
+                        Icon(Icons.Rounded.Close, contentDescription = tr("Đóng", "Close"))
                     }
                 }
             }
@@ -1143,13 +1146,13 @@ fun DownloadScreen(
                     }
                 }.onFailure { err ->
                     loaderVersions = emptyList()
-                    loaderError = err.message ?: "Không tải được danh sách phiên bản"
+                    loaderError = err.message ?: UiI18n.tr("Không tải được danh sách phiên bản", "Failed to load version list")
                 }
             }
         }
 
         val loaderChoices = listOf(
-            null to "Vanilla (Gốc)",
+            null to tr("Vanilla (Gốc)", "Vanilla"),
             GameComponentType.FABRIC to "Fabric",
             GameComponentType.FORGE to "Forge",
             GameComponentType.NEO_FORGE to "NeoForge",
@@ -1159,7 +1162,7 @@ fun DownloadScreen(
 
         AlertDialog(
             onDismissRequest = { installTarget = null },
-            title = { Text("Cài đặt Minecraft ${target.id}") },
+            title = { Text(tr("Cài đặt Minecraft ${target.id}", "Install Minecraft ${target.id}")) },
             text = {
                 Column(
                     modifier = Modifier
@@ -1174,13 +1177,13 @@ fun DownloadScreen(
                             userEditedName = true
                             customInstanceName = it
                         },
-                        label = { Text("Tên phiên bản") },
+                        label = { Text(tr("Tên phiên bản", "Version name")) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Chọn Mod Loader / Phiên bản:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(tr("Chọn Mod Loader / Phiên bản:", "Select Mod Loader / Version:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         loaderChoices.forEach { (type, label) ->
                             FilterChip(
@@ -1198,7 +1201,7 @@ fun DownloadScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Text("Đang tải danh sách phiên bản...", style = MaterialTheme.typography.bodySmall)
+                                Text(tr("Đang tải danh sách phiên bản...", "Loading versions..."), style = MaterialTheme.typography.bodySmall)
                             }
                             loaderError != null -> Text(
                                 loaderError.orEmpty(),
@@ -1206,7 +1209,7 @@ fun DownloadScreen(
                                 color = MaterialTheme.colorScheme.error
                             )
                             loaderVersions.isEmpty() -> Text(
-                                "Chưa có bản dựng hỗ trợ cho Minecraft ${target.id}.",
+                                tr("Chưa có bản dựng hỗ trợ cho Minecraft ${target.id}.", "No supported builds for Minecraft ${target.id}."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1217,14 +1220,14 @@ fun DownloadScreen(
                                     else loaderVersions.filter { it.selfVersion.contains(loaderSearchDraft.trim(), ignoreCase = true) }.take(40)
                                 }
                                 Text(
-                                    "Phiên bản ${loaderChoices.firstOrNull { it.first == selectedLoaderType }?.second.orEmpty()} (${loaderVersions.size}):",
+                                    tr("Phiên bản ${loaderChoices.firstOrNull { it.first == selectedLoaderType }?.second.orEmpty()} (${loaderVersions.size}):", "${loaderChoices.firstOrNull { it.first == selectedLoaderType }?.second.orEmpty()} versions (${loaderVersions.size}):"),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 OutlinedTextField(
                                     value = loaderSearchDraft,
                                     onValueChange = { loaderSearchDraft = it },
-                                    placeholder = { Text("Tìm phiên bản loader...") },
+                                    placeholder = { Text(tr("Tìm phiên bản loader...", "Search loader version...")) },
                                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
@@ -1257,7 +1260,7 @@ fun DownloadScreen(
                                                     onClick = { selectedLoaderVersion = lv }
                                                 )
                                                 Text(
-                                                    text = if (idx == 0) "${lv.selfVersion} (Mới nhất)" else lv.selfVersion,
+                                                    text = if (idx == 0) "${lv.selfVersion} ${tr("(Mới nhất)", "(Latest)")}" else lv.selfVersion,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = if (isPicked) FontWeight.Bold else FontWeight.Normal
                                                 )
@@ -1280,10 +1283,10 @@ fun DownloadScreen(
                         installTarget = null
                         repository.installGameVersion(context, name, target.id, loaders) { _, _ -> }
                     }
-                ) { Text("Cài đặt") }
+                ) { Text(tr("Cài đặt", "Install")) }
             },
             dismissButton = {
-                TextButton(onClick = { installTarget = null }) { Text("Hủy") }
+                TextButton(onClick = { installTarget = null }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -1293,7 +1296,7 @@ fun DownloadScreen(
         val chosenVersion = targetInstalledVersion ?: installedVersions.firstOrNull()?.id
         AlertDialog(
             onDismissRequest = { pendingResourceDownload = null },
-            title = { Text("Chọn phiên bản để cài") },
+            title = { Text(tr("Chọn phiên bản để cài", "Select target version")) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1326,7 +1329,7 @@ fun DownloadScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(inst.id, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    val sub = if (inst.id == selectedVersionName) "MC ${inst.gameVersion} • Đang sử dụng" else "MC ${inst.gameVersion}"
+                                    val sub = if (inst.id == selectedVersionName) "MC ${inst.gameVersion} • ${tr("Đang sử dụng", "Active")}" else "MC ${inst.gameVersion}"
                                     Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -1349,16 +1352,16 @@ fun DownloadScreen(
                             }
                             downloadingVersionId = null
                             res.onSuccess { name ->
-                                Toast.makeText(context, "Đã tải $name vào $verId/$subFolder", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, UiI18n.tr("Đã tải $name vào $verId/$subFolder", "Downloaded $name to $verId/$subFolder"), Toast.LENGTH_LONG).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, "Lỗi tải: ${err.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, UiI18n.tr("Lỗi tải: ${err.message}", "Download failed: ${err.message}"), Toast.LENGTH_LONG).show()
                             }
                         }
                     }
-                ) { Text("Cài đặt") }
+                ) { Text(tr("Cài đặt", "Install")) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingResourceDownload = null }) { Text("Hủy") }
+                TextButton(onClick = { pendingResourceDownload = null }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -1367,7 +1370,7 @@ fun DownloadScreen(
     modpackInstallVersion?.let { (hit, ver) ->
         AlertDialog(
             onDismissRequest = { modpackInstallVersion = null },
-            title = { Text("Cài đặt Modpack") },
+            title = { Text(tr("Cài đặt Modpack", "Install Modpack")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -1378,7 +1381,7 @@ fun DownloadScreen(
                     OutlinedTextField(
                         value = modpackNameDraft,
                         onValueChange = { modpackNameDraft = it },
-                        label = { Text("Tên phiên bản Modpack") },
+                        label = { Text(tr("Tên phiên bản Modpack", "Modpack version name")) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1390,10 +1393,10 @@ fun DownloadScreen(
                     val name = modpackNameDraft
                     modpackInstallVersion = null
                     repository.installModpackFromUrl(context, name, ver.downloadUrl, ver.fileName)
-                }) { Text("Tải & Cài đặt") }
+                }) { Text(tr("Tải & Cài đặt", "Download & Install")) }
             },
             dismissButton = {
-                TextButton(onClick = { modpackInstallVersion = null }) { Text("Hủy") }
+                TextButton(onClick = { modpackInstallVersion = null }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -1405,18 +1408,18 @@ fun DownloadScreen(
                 runCatching { if (file.exists()) file.delete() }
                 localModpackTarget = null
             },
-            title = { Text("Cài Modpack từ tệp") },
+            title = { Text(tr("Cài Modpack từ tệp", "Install Modpack from File")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Tệp: ${file.name}",
+                        tr("Tệp: ${file.name}", "File: ${file.name}"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = modpackNameDraft,
                         onValueChange = { modpackNameDraft = it },
-                        label = { Text("Tên phiên bản Modpack") },
+                        label = { Text(tr("Tên phiên bản Modpack", "Modpack version name")) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1428,13 +1431,13 @@ fun DownloadScreen(
                     val name = modpackNameDraft
                     localModpackTarget = null
                     repository.installModpackFromLocalFile(context, file, name)
-                }) { Text("Cài đặt") }
+                }) { Text(tr("Cài đặt", "Install")) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     runCatching { if (file.exists()) file.delete() }
                     localModpackTarget = null
-                }) { Text("Hủy") }
+                }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -1443,13 +1446,13 @@ fun DownloadScreen(
     if (showUrlModpackDialog) {
         AlertDialog(
             onDismissRequest = { showUrlModpackDialog = false },
-            title = { Text("Cài Modpack từ URL") },
+            title = { Text(tr("Cài Modpack từ URL", "Install Modpack from URL")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = urlModpackDraft,
                         onValueChange = { urlModpackDraft = it },
-                        label = { Text("Link tải (.mrpack / .zip)") },
+                        label = { Text(tr("Link tải (.mrpack / .zip)", "Download URL (.mrpack / .zip)")) },
                         placeholder = { Text("https://.../modpack.mrpack") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -1458,7 +1461,7 @@ fun DownloadScreen(
                     OutlinedTextField(
                         value = urlModpackNameDraft,
                         onValueChange = { urlModpackNameDraft = it },
-                        label = { Text("Tên phiên bản (tuỳ chọn)") },
+                        label = { Text(tr("Tên phiên bản (tuỳ chọn)", "Version name (optional)")) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1475,10 +1478,10 @@ fun DownloadScreen(
                         showUrlModpackDialog = false
                         repository.installModpackFromUrl(context, name, url, fileName)
                     }
-                ) { Text("Tải & Cài đặt") }
+                ) { Text(tr("Tải & Cài đặt", "Download & Install")) }
             },
             dismissButton = {
-                TextButton(onClick = { showUrlModpackDialog = false }) { Text("Hủy") }
+                TextButton(onClick = { showUrlModpackDialog = false }) { Text(tr("Hủy", "Cancel")) }
             }
         )
     }
@@ -1487,13 +1490,13 @@ fun DownloadScreen(
     if (showSourceConfigDialog) {
         AlertDialog(
             onDismissRequest = { showSourceConfigDialog = false },
-            title = { Text("Nguồn tìm kiếm & tải xuống") },
+            title = { Text(tr("Nguồn tìm kiếm & tải xuống", "Search & Download Sources")) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Nguồn tìm kiếm mặc định", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Nguồn tìm kiếm mặc định", "Default search source"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SearchPlatform.entries.forEach { p ->
                             FilterChip(
@@ -1507,7 +1510,7 @@ fun DownloadScreen(
                         }
                     }
                     HorizontalDivider()
-                    Text("Nguồn tải Minecraft & thư viện (FCL)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Nguồn tải Minecraft & thư viện (FCL)", "Minecraft & libraries source (FCL)"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DownloadSource.entries.forEach { src ->
                             FilterChip(
@@ -1523,7 +1526,7 @@ fun DownloadScreen(
                 Button(onClick = {
                     showSourceConfigDialog = false
                     if (category != DownloadCategory.GAME) performSearch()
-                }) { Text("Đóng") }
+                }) { Text(tr("Đóng", "Close")) }
             }
         )
     }
@@ -1571,7 +1574,7 @@ private fun ProjectDetailView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại")
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = tr("Quay lại", "Back"))
                 }
                 Text(hit.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 OutlinedButton(
@@ -1582,7 +1585,7 @@ private fun ProjectDetailView(
                 ) {
                     Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Mở web")
+                    Text(tr("Mở web", "Open web"))
                 }
             }
         }
@@ -1605,7 +1608,7 @@ private fun ProjectDetailView(
                         )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(hit.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Tác giả: ${hit.author} • ${formatDownloadsCount(hit.downloads)} lượt tải", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr("Tác giả: ${hit.author} • ${formatDownloadsCount(hit.downloads)} lượt tải", "By ${hit.author} • ${formatDownloadsCount(hit.downloads)} downloads"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val cats = detail?.categories?.ifEmpty { hit.categories } ?: hit.categories
                             if (cats.isNotEmpty() || detail?.license != null) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1637,7 +1640,7 @@ private fun ProjectDetailView(
                     )
                     if (bodyText.length > 180) {
                         TextButton(onClick = { expandDescription = !expandDescription }) {
-                            Text(if (expandDescription) "Thu gọn mô tả" else "Đọc thêm mô tả bài đăng")
+                            Text(if (expandDescription) tr("Thu gọn mô tả", "Collapse description") else tr("Đọc thêm mô tả bài đăng", "Read full description"))
                         }
                     }
                 }
@@ -1648,7 +1651,7 @@ private fun ProjectDetailView(
         val gallery = detail?.galleryUrls?.ifEmpty { hit.galleryUrls } ?: hit.galleryUrls
         if (gallery.isNotEmpty()) {
             item {
-                Text("Ảnh xem trước (nhấn để phóng to)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(tr("Ảnh xem trước (nhấn để phóng to)", "Screenshots (tap to zoom)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(gallery) { imgUrl ->
@@ -1698,7 +1701,7 @@ private fun ProjectDetailView(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            "Danh sách phiên bản (${filteredVersions.size})",
+                            tr("Danh sách phiên bản (${filteredVersions.size})", "Versions (${filteredVersions.size})"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -1712,7 +1715,7 @@ private fun ProjectDetailView(
                                     onClick = { currentPage = (safePage - 1).coerceAtLeast(1) },
                                     modifier = Modifier.size(30.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Trang trước")
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = tr("Trang trước", "Previous page"))
                                 }
                                 Text(
                                     "$safePage / $totalPages",
@@ -1724,7 +1727,7 @@ private fun ProjectDetailView(
                                     onClick = { currentPage = (safePage + 1).coerceAtMost(totalPages) },
                                     modifier = Modifier.size(30.dp)
                                 ) {
-                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Trang sau")
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = tr("Trang sau", "Next page"))
                                 }
                             }
                         }
@@ -1733,7 +1736,7 @@ private fun ProjectDetailView(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FilterChip(selected = channelFilter == null, onClick = { channelFilter = null }, label = { Text("Tất cả") })
+                        FilterChip(selected = channelFilter == null, onClick = { channelFilter = null }, label = { Text(tr("Tất cả", "All")) })
                         ReleaseChannel.entries.forEach { ch ->
                             FilterChip(
                                 selected = channelFilter == ch,
@@ -1745,7 +1748,7 @@ private fun ProjectDetailView(
                             FilterChip(
                                 selected = matchTargetMc,
                                 onClick = { matchTargetMc = !matchTargetMc },
-                                label = { Text("Khớp MC $targetMcVersion") }
+                                label = { Text(tr("Khớp MC $targetMcVersion", "Matches MC $targetMcVersion")) }
                             )
                         }
                     }
@@ -1763,13 +1766,13 @@ private fun ProjectDetailView(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                     Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
-                    FilledTonalButton(onClick = onRetry) { Text("Thử lại") }
+                    FilledTonalButton(onClick = onRetry) { Text(tr("Thử lại", "Retry")) }
                 }
             }
             detail != null -> {
                 if (filteredVersions.isEmpty()) {
                     item {
-                        Text("Không có phiên bản nào khớp bộ lọc hiện tại.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Không có phiên bản nào khớp bộ lọc hiện tại.", "No versions match current filters."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
                     items(pageItems, key = { it.id }) { ver ->
@@ -1818,7 +1821,7 @@ private fun ProjectDetailView(
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     } else {
                                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Text(if (category == DownloadCategory.MODPACK) " Cài" else " Tải")
+                                        Text(if (category == DownloadCategory.MODPACK) tr(" Cài", " Install") else tr(" Tải", " Download"))
                                     }
                                 }
                             }
@@ -1838,7 +1841,7 @@ private fun ProjectDetailView(
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Icon(Icons.Rounded.ChevronLeft, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Text(" Trang trước")
+                                    Text(tr(" Trang trước", " Previous"))
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Text(
@@ -1852,7 +1855,7 @@ private fun ProjectDetailView(
                                     onClick = { currentPage = (safePage + 1).coerceAtMost(totalPages) },
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Text("Trang sau ")
+                                    Text(tr("Trang sau ", "Next "))
                                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
                                 }
                             }

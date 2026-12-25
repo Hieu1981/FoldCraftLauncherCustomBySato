@@ -25,7 +25,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 enum class SearchPlatform(val id: String, val label: String) {
-    ALL("all", "Tất cả nguồn"),
+    ALL("all", "All sources"),
     MODRINTH("modrinth", "Modrinth"),
     CURSEFORGE("curseforge", "CurseForge")
 }
@@ -373,7 +373,7 @@ suspend fun fetchRemoteProjectDetail(
                 RemoteProjectDetail(cleanBody, gallery, license, cats, versions)
             }
         } else {
-            require(curseApiKey.isNotBlank()) { "Thiếu CurseForge API Key" }
+            require(curseApiKey.isNotBlank()) { "Missing CurseForge API Key" }
             coroutineScope {
                 val modDeferred = async {
                     val conn = (URL("https://api.curseforge.com/v1/mods/${hit.projectId}").openConnection() as HttpURLConnection).apply {

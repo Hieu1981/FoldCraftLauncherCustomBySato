@@ -542,7 +542,7 @@ fun ZalithMainScreen(
                             }
                             if (downloadTasks.isEmpty() && hiddenTaskDialogs.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("Không có tác vụ đang chạy", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(tr("Không có tác vụ đang chạy", "No active tasks"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -563,18 +563,18 @@ fun ZalithMainScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        entry.title.ifBlank { "Tiến trình đang chạy" },
+                                                        entry.title.ifBlank { tr("Tiến trình đang chạy", "Running task") },
                                                         style = MaterialTheme.typography.labelLarge,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     val subtitle = buildString {
-                                                        append("Đang chạy nền")
+                                                        append(tr("Đang chạy nền", "Running in background"))
                                                         if (entry.speedText.isNotBlank()) {
                                                             append(" • ")
                                                             append(entry.speedText)
                                                         }
-                                                        append(" • nhấn để mở")
+                                                        append(tr(" • nhấn để mở", " • tap to open"))
                                                     }
                                                     Text(
                                                         subtitle,
@@ -583,7 +583,7 @@ fun ZalithMainScreen(
                                                     )
                                                 }
                                                 IconButton(onClick = { entry.dialog.cancelTask() }) {
-                                                    Icon(Icons.Rounded.Close, contentDescription = "Hủy", modifier = Modifier.size(16.dp))
+                                                    Icon(Icons.Rounded.Close, contentDescription = tr("Hủy", "Cancel"), modifier = Modifier.size(16.dp))
                                                 }
                                             }
                                         }
@@ -602,10 +602,10 @@ fun ZalithMainScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(info.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text(if (info.ready) "Sẵn sàng - nhấn để cài" else "Đang tải...", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                                    Text(if (info.ready) tr("Sẵn sàng - nhấn để cài", "Ready - tap to install") else tr("Đang tải...", "Downloading..."), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                                 }
                                                 IconButton(onClick = { info.executor.cancel() }) {
-                                                    Icon(Icons.Rounded.Close, contentDescription = "Hủy", modifier = Modifier.size(16.dp))
+                                                    Icon(Icons.Rounded.Close, contentDescription = tr("Hủy", "Cancel"), modifier = Modifier.size(16.dp))
                                                 }
                                             }
                                         }
@@ -646,7 +646,7 @@ fun ZalithMainScreen(
                                 },
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Text(msg.actionText ?: "Xem chi tiết")
+                                Text(msg.actionText ?: tr("Xem chi tiết", "View details"))
                             }
                         }
                     }
@@ -654,12 +654,12 @@ fun ZalithMainScreen(
                 dismissButton = {
                     androidx.compose.material3.TextButton(
                         onClick = { repository.dismissAnnouncement(msg.id, doNotShowAgain = false) }
-                    ) { Text("Đóng") }
+                    ) { Text(tr("Đóng", "Close")) }
                 },
                 confirmButton = {
                     androidx.compose.material3.Button(
                         onClick = { repository.dismissAnnouncement(msg.id, doNotShowAgain = true) }
-                    ) { Text("Không hiện lại") }
+                    ) { Text(tr("Không hiện lại", "Don't show again")) }
                 }
             )
         }
@@ -671,7 +671,7 @@ fun ZalithMainScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(info.title, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "Phiên bản mới • ${info.versionTag}" + if (info.isPrerelease) " • Bản xem trước" else "",
+                            text = tr("Phiên bản mới • ${info.versionTag}", "New version • ${info.versionTag}") + if (info.isPrerelease) tr(" • Bản xem trước", " • Pre-release") else "",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
