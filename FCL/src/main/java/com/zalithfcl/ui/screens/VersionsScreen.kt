@@ -756,10 +756,177 @@ private fun VersionSettingsView(
                                     Text("Khởi chạy Horizon Rust (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})")
                                 }
                                 Text(
-                                    "Lưu ý: Horizon sử dụng bộ shader/resource pack riêng trong thư mục dùng chung. Nhấn tab Tài nguyên / Shader bên trái để quản lý.",
+                                    "Nguồn tải riêng của Horizon: horizon-rust.github.io/horizon-mods/index.json (đã tự động lọc gói tương thích Android: .hshader, .zip shaderpack/resourcepack, .hmod WASM/content).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+
+                        // Official Horizon Rust Registry Browser (shaders, shaderpacks, mods, resourcepacks)
+                        val hzScope = rememberCoroutineScope()
+                        var hzKind by remember(versionId) { mutableStateOf("shader") }
+                        var hzQuery by remember(versionId) { mutableStateOf("") }
+                        var hzItems by remember(versionId) { mutableStateOf<List<FclBridgeRepository.HorizonRegistryItem>>(emptyList()) }
+                        var hzLoading by remember(versionId) { mutableStateOf(true) }
+                        var hzError by remember(versionId) { mutableStateOf<String?>(null) }
+                        var hzDownloadingId by remember(versionId) { mutableStateOf<String?>(null) }
+                        var hzRefreshTick by remember(versionId) { mutableStateOf(0) }
+                        var hzInstalledTick by remember(versionId) { mutableStateOf(0) }
+
+                        LaunchedEffect(versionId, hzRefreshTick) {
+                            hzLoading = true
+                            hzError = null
+                            val res = repository.fetchHorizonRegistry(forceRefresh = hzRefreshTick > 0)
+                            hzLoading = false
+                            res.onSuccess { hzItems = it }
+                                .onFailure { hzError = it.message ?: "Không tải được kho Horizon" }
+                        }
+
+                        val filteredHz = remember(hzItems, hzKind, hzQuery) {
+                            val q = hzQuery.trim().lowercase()
+                            hzItems.filter { item ->
+                                item.kind == hzKind && (q.isBlank() ||
+                                    item.name.lowercase().contains(q) ||
+                                    item.summary.lowercase().contains(q) ||
+                                    item.id.lowercase().contains(q))
+                            }.take(40)
+                        }
+
+                        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "Kho Mod & Shader Horizon",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(onClick = { hzRefreshTick++ }) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        "shader" to "Shader (.hshader)",
+                                        "shaderpack" to "Shaderpack (.zip)",
+                                        "mod" to "Mod (.hmod)",
+                                        "resourcepack" to "Tài nguyên (.zip)"
+                                    ).forEach { (kindKey, label) ->
+                                        FilterChip(
+                                            selected = hzKind == kindKey,
+                                            onClick = { hzKind = kindKey },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = hzQuery,
+                                    onValueChange = { hzQuery = it },
+                                    label = { Text("Tìm shader / mod Horizon...") },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                when {
+                                    hzLoading -> Row(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("Đang tải kho Horizon...", style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    hzError != null -> Text(
+                                        "Lỗi: $hzError",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    filteredHz.isEmpty() -> Text(
+                                        "Không tìm thấy mục nào phù hợp.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    else -> {
+                                        val _tick = hzInstalledTick
+                                        filteredHz.forEach { item ->
+                                            val installed = remember(item.fileName, item.kind, _tick) {
+                                                java.io.File(repository.horizonItemTargetDir(versionId, item.kind), item.fileName).exists()
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+                                                    .padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        item.name,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (item.summary.isNotBlank()) {
+                                                        Text(
+                                                            item.summary,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    val sizeKb = (item.sizeBytes / 1024L).coerceAtLeast(1L)
+                                                    Text(
+                                                        "v${item.version} • ${if (sizeKb >= 1024) "${sizeKb / 1024} MB" else "$sizeKb KB"}" +
+                                                            if (item.authors.isNotBlank()) " • ${item.authors}" else "",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                                FilledTonalButton(
+                                                    enabled = hzDownloadingId == null,
+                                                    onClick = {
+                                                        hzDownloadingId = item.id
+                                                        hzScope.launch {
+                                                            val res = repository.downloadHorizonItem(versionId, item)
+                                                            hzDownloadingId = null
+                                                            res.onSuccess {
+                                                                hzInstalledTick++
+                                                                android.widget.Toast.makeText(
+                                                                    loaderCtx,
+                                                                    "Đã tải ${item.name}",
+                                                                    android.widget.Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }.onFailure { err ->
+                                                                android.widget.Toast.makeText(
+                                                                    loaderCtx,
+                                                                    "Lỗi tải: ${err.message}",
+                                                                    android.widget.Toast.LENGTH_LONG
+                                                                ).show()
+                                                            }
+                                                        }
+                                                    },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                                ) {
+                                                    if (hzDownloadingId == item.id) {
+                                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                                    } else {
+                                                        Text(if (installed) "Cài lại" else "Tải về", style = MaterialTheme.typography.labelMedium)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -2134,6 +2134,127 @@ class FclBridgeRepository(private val context: Context) {
             .apply()
     }
 
+    data class HorizonRegistryItem(
+        val id: String,
+        val kind: String,
+        val name: String,
+        val summary: String,
+        val version: String,
+        val fileName: String,
+        val url: String,
+        val sizeBytes: Long,
+        val sha256: String,
+        val downloads: Long,
+        val authors: String
+    )
+
+    @Volatile
+    private var cachedHorizonRegistry: List<HorizonRegistryItem>? = null
+
+    suspend fun fetchHorizonRegistry(forceRefresh: Boolean = false): Result<List<HorizonRegistryItem>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (!forceRefresh) {
+                    cachedHorizonRegistry?.let { return@runCatching it }
+                }
+                val conn = java.net.URL("https://horizon-rust.github.io/horizon-mods/index.json").openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 15000
+                conn.readTimeout = 20000
+                conn.setRequestProperty("User-Agent", "FoldCraftLauncher/Horizon")
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                conn.disconnect()
+                val root = org.json.JSONObject(body)
+                val projects = root.optJSONArray("projects") ?: org.json.JSONArray()
+                val out = ArrayList<HorizonRegistryItem>(projects.length())
+                for (i in 0 until projects.length()) {
+                    val p = projects.optJSONObject(i) ?: continue
+                    val kind = p.optString("kind")
+                    if (kind !in setOf("shader", "shaderpack", "resourcepack", "mod")) continue
+                    val versions = p.optJSONArray("versions") ?: continue
+                    if (versions.length() == 0) continue
+                    val v = versions.optJSONObject(0) ?: continue
+                    val fileObj = v.optJSONObject("file") ?: continue
+                    val url = fileObj.optString("url")
+                    val fileName = fileObj.optString("name")
+                    if (url.isBlank() || fileName.isBlank()) continue
+                    val authorsArr = p.optJSONArray("authors")
+                    val authors = buildString {
+                        if (authorsArr != null) {
+                            for (a in 0 until authorsArr.length()) {
+                                if (a > 0) append(", ")
+                                append(authorsArr.optString(a))
+                            }
+                        }
+                    }
+                    out.add(
+                        HorizonRegistryItem(
+                            id = p.optString("id"),
+                            kind = kind,
+                            name = p.optString("name").ifBlank { p.optString("id") },
+                            summary = p.optString("summary"),
+                            version = v.optString("version"),
+                            fileName = fileName,
+                            url = url,
+                            sizeBytes = fileObj.optLong("size", 0L),
+                            sha256 = fileObj.optString("sha256").lowercase(),
+                            downloads = p.optLong("downloads", 0L),
+                            authors = authors
+                        )
+                    )
+                }
+                out.sortByDescending { it.downloads }
+                cachedHorizonRegistry = out
+                out
+            }
+        }
+
+    fun horizonItemTargetDir(versionId: String, kind: String): File {
+        val runDir = runCatching { getRunDirForVersion(versionId) }.getOrElse { File(context.filesDir, "game") }
+        return when (kind) {
+            "shader", "shaderpack" -> File(runDir, "shaderpacks")
+            "resourcepack" -> File(runDir, "resourcepacks")
+            else -> File(context.filesDir, "game/horizon-mods")
+        }
+    }
+
+    suspend fun downloadHorizonItem(versionId: String, item: HorizonRegistryItem): Result<File> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = horizonItemTargetDir(versionId, item.kind).apply { mkdirs() }
+                val dest = File(dir, item.fileName)
+                val tmp = File(dir, "${item.fileName}.part")
+                val conn = java.net.URL(item.url).openConnection() as java.net.HttpURLConnection
+                conn.instanceFollowRedirects = true
+                conn.connectTimeout = 15000
+                conn.readTimeout = 30000
+                conn.setRequestProperty("User-Agent", "FoldCraftLauncher/Horizon")
+                val md = java.security.MessageDigest.getInstance("SHA-256")
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            md.update(buf, 0, n)
+                            output.write(buf, 0, n)
+                        }
+                    }
+                }
+                conn.disconnect()
+                val actual = md.digest().joinToString("") { "%02x".format(it) }
+                if (item.sha256.isNotBlank() && actual != item.sha256) {
+                    tmp.delete()
+                    error("SHA-256 không khớp ($actual != ${item.sha256})")
+                }
+                if (dest.exists()) dest.delete()
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
+                }
+                dest
+            }
+        }
+
     private fun linkSharedSubdir(horizonGameDir: File, sharedGameDir: File, subName: String) {
         val target = File(sharedGameDir, subName).apply { mkdirs() }
         val link = File(horizonGameDir, subName)
