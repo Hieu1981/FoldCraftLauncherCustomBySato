@@ -720,6 +720,27 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                         );
                     }
                     if let Some(game) = ready(&mut self.app) {
+                        if pressed {
+                            match game.screen {
+                                Screen::Chat => {
+                                    game.chat_key_code(key, None);
+                                    continue;
+                                }
+                                Screen::Options => {
+                                    let _ = game.options_key(key, None);
+                                    continue;
+                                }
+                                Screen::CommandBlock => {
+                                    game.command_block_key_code(key, None, None);
+                                    continue;
+                                }
+                                Screen::BlockEditor => {
+                                    game.block_editor_key_code(key, None, None);
+                                    continue;
+                                }
+                                _ => {}
+                            }
+                        }
                         let action = if pressed {
                             horizon_client::debug_keys::KeyAction::Press
                         } else {
