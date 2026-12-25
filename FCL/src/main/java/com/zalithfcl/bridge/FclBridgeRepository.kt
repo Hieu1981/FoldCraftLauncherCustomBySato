@@ -2461,7 +2461,7 @@ class FclBridgeRepository(private val context: Context) {
     fun buildSettingsBackupJson(): String {
         val root = org.json.JSONObject()
         root.put("format", "fcl_custom_backup_v1")
-        root.put("app_version", BuildConfig.VERSION_NAME)
+        root.put("app_version", com.tungsten.fcl.BuildConfig.VERSION_NAME)
         val prefsObj = org.json.JSONObject()
         for (name in listOf("launcher", "zalith_ui")) {
             val sp = context.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -2533,7 +2533,7 @@ class FclBridgeRepository(private val context: Context) {
             count++
         }
         runCatching {
-            _uiPrefs.value = readUiPrefs()
+            _uiPrefs.value = loadUiPrefs()
             refreshAll()
         }
         count
