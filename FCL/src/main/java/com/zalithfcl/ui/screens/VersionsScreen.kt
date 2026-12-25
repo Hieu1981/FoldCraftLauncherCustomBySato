@@ -199,7 +199,9 @@ fun VersionsScreen(
                         modsCameFromSettings = true
                         editingVersionId = null
                         managingModsVersionId = targetId
-                    }
+                    },
+                    onOpenDownload = onOpenDownload,
+                    onOpenDownloadMod = onOpenDownloadMod
                 )
             }
             key.startsWith("mods:") -> {
@@ -476,7 +478,9 @@ private fun VersionSettingsView(
     drivers: List<DriverPlugin.Driver>,
     javaVersions: List<JavaVersion>,
     onBack: () -> Unit,
-    onOpenMods: () -> Unit
+    onOpenMods: () -> Unit,
+    onOpenDownload: () -> Unit = {},
+    onOpenDownloadMod: (LocalModSummary) -> Unit = {}
 ) {
     var snapshot by remember(versionId) { mutableStateOf(repository.readVersionSettings(versionId)) }
     val versionSummary = remember(versionId) {
@@ -507,11 +511,47 @@ private fun VersionSettingsView(
     val tabTitle = when (activeTab) {
         "overview" -> "Tổng quan"
         "config" -> "Cấu hình"
+        "mods" -> "Mod"
         "worlds" -> "Thế giới"
         "resourcepacks" -> "Gói tài nguyên"
         "shaderpacks" -> "Gói shader"
         "horizon" -> "Horizon Rust"
+        "hz_mods" -> "Horizon • Mod"
+        "hz_shaders" -> "Horizon • Shader"
+        "hz_res" -> "Horizon • Tài nguyên"
         else -> "Cấu hình"
+    }
+
+    var resQuery by remember(versionId, activeTab) { mutableStateOf("") }
+    var resTick by remember(versionId) { mutableStateOf(0) }
+    val resFilePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null || runDir == null) return@rememberLauncherForActivityResult
+        val folderName = when (activeTab) {
+            "mods" -> "mods"
+            "worlds" -> "saves"
+            "resourcepacks" -> "resourcepacks"
+            "shaderpacks" -> "shaderpacks"
+            else -> return@rememberLauncherForActivityResult
+        }
+        runCatching {
+            val cr = loaderCtx.contentResolver
+            var displayName: String? = null
+            cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) displayName = c.getString(0)
+            }
+            val name = (displayName ?: uri.lastPathSegment ?: "imported").substringAfterLast('/')
+            val targetDir = java.io.File(runDir, folderName).apply { mkdirs() }
+            val out = java.io.File(targetDir, name)
+            cr.openInputStream(uri)?.use { input ->
+                out.outputStream().use { output -> input.copyTo(output) }
+            } ?: error("Không đọc được tệp")
+            resTick++
+            android.widget.Toast.makeText(loaderCtx, "Đã nhập $name", android.widget.Toast.LENGTH_SHORT).show()
+        }.onFailure { err ->
+            android.widget.Toast.makeText(loaderCtx, "Lỗi nhập: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -538,17 +578,13 @@ private fun VersionSettingsView(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
-            FilledTonalButton(onClick = onOpenMods, shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text(" Mods")
-            }
         }
 
         Row(modifier = Modifier.fillMaxSize()) {
             // Zalith2 Left Navigation Rail
             Column(
                 modifier = Modifier
-                    .width(84.dp)
+                    .width(86.dp)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState())
                     .padding(start = 6.dp, end = 4.dp, bottom = 12.dp),
@@ -587,13 +623,16 @@ private fun VersionSettingsView(
                 RailItem("overview", "Tổng quan", Icons.Rounded.Dashboard)
                 RailItem("config", "Cấu hình", Icons.Rounded.Build)
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
-                RailItem("mods", "Mod", Icons.Rounded.Extension, onClick = onOpenMods)
+                RailItem("mods", "Mod", Icons.Rounded.Extension)
                 RailItem("worlds", "Thế giới", Icons.Rounded.Public)
                 RailItem("resourcepacks", "Tài nguyên", Icons.Rounded.Palette)
                 RailItem("shaderpacks", "Shader", Icons.Rounded.Lightbulb)
                 if (horizonSupported) {
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                     RailItem("horizon", "Horizon", Icons.Rounded.Bolt)
+                    RailItem("hz_mods", "Mod HZ", Icons.Rounded.Extension)
+                    RailItem("hz_shaders", "Shader HZ", Icons.Rounded.Lightbulb)
+                    RailItem("hz_res", "TN HZ", Icons.Rounded.Palette)
                 }
             }
 
@@ -646,36 +685,107 @@ private fun VersionSettingsView(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { activeTab = "worlds" }, shape = RoundedCornerShape(50)) { Text("Thế giới") }
                                     OutlinedButton(onClick = { activeTab = "resourcepacks" }, shape = RoundedCornerShape(50)) { Text("Resource pack") }
                                     OutlinedButton(onClick = { activeTab = "shaderpacks" }, shape = RoundedCornerShape(50)) { Text("Shader") }
-                                    OutlinedButton(onClick = onOpenMods, shape = RoundedCornerShape(50)) { Text("Mod") }
+                                    OutlinedButton(onClick = { activeTab = "mods" }, shape = RoundedCornerShape(50)) { Text("Mod") }
                                 }
                             }
                         }
                     }
-                    "worlds", "resourcepacks", "shaderpacks" -> {
-                        val subLabel = when (activeTab) {
-                            "worlds" -> "Thế giới (saves)"
-                            "resourcepacks" -> "Gói tài nguyên (resourcepacks)"
-                            else -> "Gói shader (shaderpacks)"
+                    "mods", "worlds", "resourcepacks", "shaderpacks" -> {
+                        val folderName = when (activeTab) {
+                            "mods" -> "mods"
+                            "worlds" -> "saves"
+                            else -> activeTab
                         }
-                        val folderName = if (activeTab == "worlds") "saves" else activeTab
+                        val emptyLabel = when (activeTab) {
+                            "mods" -> "Chưa có mod nào"
+                            "worlds" -> "Chưa có thế giới nào"
+                            "resourcepacks" -> "Chưa có gói tài nguyên"
+                            else -> "Chưa có gói shader"
+                        }
                         val subDir = remember(runDir, folderName) { runDir?.let { java.io.File(it, folderName) } }
-                        val entries = remember(subDir, activeTab) {
-                            subDir?.listFiles()?.sortedBy { it.name.lowercase() }?.toList().orEmpty()
+                        val q = resQuery.trim().lowercase()
+                        val entries = remember(subDir, activeTab, resTick, q) {
+                            subDir?.listFiles()
+                                ?.filter { it.name.lowercase().contains(q) }
+                                ?.sortedBy { it.name.lowercase() }
+                                ?.toList().orEmpty()
                         }
                         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(subLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    if (horizonSupported) "Dùng chung giữa Minecraft gốc và Horizon Rust." else "Đường dẫn: ${subDir?.absolutePath.orEmpty()}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                // Unified Zalith2 Toolbar: Search + Nhập + Tải xuống + Refresh
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = resQuery,
+                                        onValueChange = { resQuery = it },
+                                        placeholder = { Text("Tìm kiếm") },
+                                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FilledTonalButton(
+                                        onClick = { resFilePicker.launch(arrayOf("*/*")) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(" Nhập", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    if (activeTab != "worlds") {
+                                        FilledTonalButton(
+                                            onClick = onOpenDownload,
+                                            shape = RoundedCornerShape(12.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Text(" Tải xuống", style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    IconButton(onClick = { resTick++ }) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = "Làm mới")
+                                    }
+                                }
+                                if (activeTab == "mods" && !hasModLoader) {
+                                    Card(
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                            Text("Phiên bản này không có mod loader, không dùng mod được", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                                if (horizonSupported && activeTab != "mods") {
+                                    Text(
+                                        "Dùng chung giữa Minecraft gốc và Horizon Rust.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 if (entries.isEmpty()) {
-                                    Text("Chưa có mục nào trong thư mục này.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
+                                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                            Text(
+                                                emptyLabel,
+                                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 } else {
                                     entries.forEach { file ->
                                         Row(
@@ -683,7 +793,7 @@ private fun VersionSettingsView(
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
@@ -694,13 +804,23 @@ private fun VersionSettingsView(
                                                 tint = MaterialTheme.colorScheme.primary
                                             )
                                             Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                            IconButton(onClick = {
+                                                val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
+                                                if (ok) {
+                                                    resTick++
+                                                    android.widget.Toast.makeText(loaderCtx, "Đã xóa ${file.name}", android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            }) {
+                                                Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    "horizon" -> if (horizonSupported) {
+                    "horizon", "hz_mods", "hz_shaders", "hz_res" -> if (horizonSupported) {
+                        if (activeTab == "horizon") {
                         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Horizon Rust (MC 26.3 Native)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -762,6 +882,7 @@ private fun VersionSettingsView(
                                 )
                             }
                         }
+                        } // end if (activeTab == "horizon")
 
                         // Official Horizon Rust Registry Browser (paginated, 5 items/page) + Installed Manager
                         val hzScope = rememberCoroutineScope()
@@ -777,6 +898,14 @@ private fun VersionSettingsView(
                         var hzManageFolder by remember(versionId) { mutableStateOf("shaderpacks") }
                         var hzUpdateChecked by remember(versionId) { mutableStateOf(false) }
                         var hzPendingZipUri by remember(versionId) { mutableStateOf<android.net.Uri?>(null) }
+
+                        LaunchedEffect(activeTab) {
+                            when (activeTab) {
+                                "hz_mods" -> { hzKind = "mod"; hzManageFolder = "horizon-mods"; hzPage = 0 }
+                                "hz_shaders" -> { hzKind = "shader"; hzManageFolder = "shaderpacks"; hzPage = 0 }
+                                "hz_res" -> { hzKind = "resourcepack"; hzManageFolder = "resourcepacks"; hzPage = 0 }
+                            }
+                        }
 
                         fun copyUriToDir(uri: android.net.Uri, targetDir: java.io.File): String? {
                             return runCatching {

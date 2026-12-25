@@ -88,6 +88,7 @@ public class FCLBridge {
     public interface HorizonSink {
         void onLookDelta(float dx, float dy);
         int getFps();
+        default void toggleKeyboard() {}
     }
 
     private static volatile boolean nativeLoadDisabled = false;

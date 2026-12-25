@@ -929,6 +929,25 @@ fn fcl_glfw_to_keycode(code: i32) -> Option<KeyCode> {
     p.write_text(src + mapper_fn, encoding="utf-8")
 
 
+def patch_save_rs(root: pathlib.Path) -> None:
+    p = root / "crates/horizon-client/src/save.rs"
+    src = p.read_text(encoding="utf-8")
+    old_lock = """        try_lock(&file)
+            .map_err(|_| format!("{} is already open in another instance", world.display()))?;"""
+    new_lock = """        match try_lock(&file) {
+            Ok(()) => {}
+            #[cfg(target_os = "android")]
+            Err(fs::TryLockError::Error(e)) => {
+                log::warn!("Horizon: session.lock flock unsupported on {}: {e}", world.display());
+            }
+            Err(_) => {
+                return Err(format!("{} is already open in another instance", world.display()).into());
+            }
+        }"""
+    assert old_lock in src, "old_lock not found in save.rs"
+    p.write_text(src.replace(old_lock, new_lock, 1), encoding="utf-8")
+
+
 def main() -> None:
     root = pathlib.Path(sys.argv[1]).resolve()
     patch_mod_rs(root)
@@ -938,7 +957,8 @@ def main() -> None:
     patch_launcher_rs(root)
     patch_gfx_rs(root)
     patch_game_android_rs(root)
-    print("Successfully patched Horizon Android (AudioTrack + FCL account/skin + FCL JNI input + screen-on fix + no launcher UI)!")
+    patch_save_rs(root)
+    print("Successfully patched Horizon Android (AudioTrack + FCL account/skin + FCL JNI input + screen-on fix + Android save lock + no launcher UI)!")
 
 
 if __name__ == "__main__":

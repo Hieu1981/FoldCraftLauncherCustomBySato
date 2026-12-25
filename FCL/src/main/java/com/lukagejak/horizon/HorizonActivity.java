@@ -72,6 +72,15 @@ public class HorizonActivity extends NativeActivity {
     private android.media.AudioTrack audioTrack;
     private final Object audioLock = new Object();
 
+    private static volatile HorizonActivity activeInstance;
+
+    public static void toggleKeyboardFromFcl() {
+        HorizonActivity act = activeInstance;
+        if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+            act.runOnUiThread(() -> act.keyboard(!act.keyboardShown));
+        }
+    }
+
     public void onCursorModeChanged(int mode) {
         runOnUiThread(() -> {
             if (gameMenu != null) {
@@ -124,6 +133,9 @@ public class HorizonActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
         com.tungsten.fclauncher.bridge.FCLBridge.horizonSink = null;
         if (splashHandler != null) {
             splashHandler.removeCallbacksAndMessages(null);
@@ -158,6 +170,7 @@ public class HorizonActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        activeInstance = this;
         final Thread.UncaughtExceptionHandler prevHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
             try {

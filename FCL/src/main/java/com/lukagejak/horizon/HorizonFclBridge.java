@@ -38,6 +38,11 @@ public class HorizonFclBridge extends FCLBridge {
             public int getFps() {
                 return HorizonActivity.nativeFclGetFps();
             }
+
+            @Override
+            public void toggleKeyboard() {
+                HorizonActivity.toggleKeyboardFromFcl();
+            }
         };
     }
 
