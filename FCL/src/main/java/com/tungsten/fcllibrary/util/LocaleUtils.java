@@ -14,51 +14,38 @@ import java.util.Locale;
 public class LocaleUtils {
 
     /**
-     * 0: System
+     * 0: Vietnamese (default)
      * 1: English
-     * 2: Simplified Chinese
-     * 3: Russian
-     * 4: Brazilian Portuguese
-     * 5: Persian
-     * 6: Ukrainian
-     * 7: German
-     * 8: Traditional Chinese (Hong Kong)
-     * 9: Japanese
-     * 10: Turkish
-     * 11: Traditional Chinese (Taiwan)
      */
-    public static Locale RUSSIAN = new Locale("ru");
-    public static Locale BRAZILIAN_PORTUGUESE = new Locale("pt", "BR");
-    public static Locale PERSIAN = new Locale("fa");
-    public static Locale UKRAINIAN = new Locale("uk");
-    public static Locale GERMAN = new Locale("de");
-    public static Locale HK = new Locale("zh", "HK");
-    public static Locale JAPANESE = new Locale("ja");
-    public static Locale TURKISH = new Locale("tr");
-    public static Locale TW = new Locale("zh", "TW");
+    public static Locale VIETNAMESE = new Locale("vi", "VN");
 
     private static DateTimeFormatter dateTimeFormatter;
 
     public static boolean isChinese(Context context) {
+        return false;
+    }
+
+    public static boolean isEnglish(Context context) {
         SharedPreferences sharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
-        int lang = sharedPreferences.getInt("lang", 0);
-        return lang == 2 || lang == 8 || lang == 11 || (lang == 0 && getSystemLocale().getLanguage().startsWith("zh"));
+        return sharedPreferences.getInt("lang", 0) == 1;
     }
 
     public static int getLanguage(Context context) {
         SharedPreferences sharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
-        return sharedPreferences.getInt("lang", 0);
+        int lang = sharedPreferences.getInt("lang", 0);
+        return lang == 1 ? 1 : 0;
     }
 
     public static Context setLanguage(Context context) {
         SharedPreferences sharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
-        return updateResources(context, sharedPreferences.getInt("lang", 0));
+        int lang = sharedPreferences.getInt("lang", 0);
+        return updateResources(context, lang == 1 ? 1 : 0);
     }
 
     public static void changeLanguage(Context context, int lang) {
         SharedPreferences sharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
         @SuppressLint("CommitPrefEdits") SharedPreferences.Editor editor = sharedPreferences.edit();
-        editor.putInt("lang", lang);
+        editor.putInt("lang", lang == 1 ? 1 : 0);
         editor.commit();
     }
 
@@ -71,32 +58,10 @@ public class LocaleUtils {
     }
 
     public static Locale getLocale(int lang) {
-        switch (lang) {
-            case 1:
-                return Locale.ENGLISH;
-            case 2:
-                return Locale.CHINA;
-            case 3:
-                return RUSSIAN;
-            case 4:
-                return BRAZILIAN_PORTUGUESE;
-            case 5:
-                return PERSIAN;
-            case 6:
-                return UKRAINIAN;
-            case 7:
-                return GERMAN;
-            case 8:
-                return HK;
-            case 9:
-                return JAPANESE;
-            case 10:
-                return TURKISH;
-            case 11:
-                return TW;
-            default:
-                return getSystemLocale();
+        if (lang == 1) {
+            return Locale.ENGLISH;
         }
+        return VIETNAMESE;
     }
 
     public static Locale getSystemLocale() {

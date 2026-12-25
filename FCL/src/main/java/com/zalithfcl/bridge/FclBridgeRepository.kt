@@ -335,18 +335,22 @@ class FclBridgeRepository(private val context: Context) {
             vibrationDuration = launcherPrefs.getInt("vibrationDuration", 30),
             closeSkinModel = closeSkin,
             uiScale = scale,
-            languageIndex = lang,
+            languageIndex = if (lang == 1) 1 else 0,
             backgroundBlur = prefs.getInt("background_blur", 0),
             cardOpacity = prefs.getInt("card_opacity", 82),
             videoBackgroundVolume = launcherPrefs.getInt("videoBackgroundVolume", 100),
             animationSpeed = animSpeed
-        )
+        ).also { com.zalithfcl.ui.i18n.UiI18n.isEnglish = (it.languageIndex == 1) }
     }
 
     fun updateUiPrefs(transform: (UiPreferences) -> UiPreferences) {
         val previous = _uiPrefs.value
-        val updated = transform(previous)
+        val updated = transform(previous).let {
+            val normalized = if (it.languageIndex == 1) 1 else 0
+            if (normalized != it.languageIndex) it.copy(languageIndex = normalized) else it
+        }
         _uiPrefs.value = updated
+        com.zalithfcl.ui.i18n.UiI18n.isEnglish = (updated.languageIndex == 1)
         prefs.edit()
             .putString("color_theme", updated.colorTheme.name)
             .putBoolean("dark_theme", updated.darkTheme)
@@ -2312,13 +2316,26 @@ class FclBridgeRepository(private val context: Context) {
                     orientation = android.widget.LinearLayout.VERTICAL
                     setPadding((14 * ctx.resources.displayMetrics.density).toInt(), 0, 0, 0)
                     addView(android.widget.TextView(ctx).apply {
-                        text = if (needsPrepare) "Đang chuẩn bị Minecraft 26.3 (Horizon)..." else "Đang khởi chạy Minecraft 26.3..."
+                        text = if (needsPrepare) {
+                            com.zalithfcl.ui.i18n.UiI18n.tr(
+                                "Đang chuẩn bị Minecraft 26.3 (Horizon)...",
+                                "Preparing Minecraft 26.3 (Horizon)..."
+                            )
+                        } else {
+                            com.zalithfcl.ui.i18n.UiI18n.tr(
+                                "Đang khởi chạy Minecraft 26.3...",
+                                "Launching Minecraft 26.3..."
+                            )
+                        }
                         textSize = 14f
                         setTypeface(typeface, android.graphics.Typeface.BOLD)
                     })
                     if (needsPrepare) {
                         addView(android.widget.TextView(ctx).apply {
-                            text = "Lần đầu khởi động có thể mất một lúc để chuẩn bị và biên dịch tài nguyên, vui lòng không thoát ứng dụng."
+                            text = com.zalithfcl.ui.i18n.UiI18n.tr(
+                                "Lần đầu khởi động có thể mất một lúc để chuẩn bị và biên dịch tài nguyên, vui lòng không thoát ứng dụng.",
+                                "First launch may take a moment to prepare and compile assets. Please do not close the app."
+                            )
                             textSize = 12f
                             alpha = 0.78f
                             setPadding(0, (4 * ctx.resources.displayMetrics.density).toInt(), 0, 0)

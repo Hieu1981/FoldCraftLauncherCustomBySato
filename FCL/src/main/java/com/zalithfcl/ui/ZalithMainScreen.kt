@@ -72,6 +72,10 @@ import com.tungsten.fcl.ui.BackgroundTaskDialogs
 import com.zalithfcl.bridge.FclBridgeRepository
 import com.zalithfcl.bridge.LocalModSummary
 import com.zalithfcl.ui.screens.AccountsScreen
+import androidx.compose.runtime.CompositionLocalProvider
+import com.zalithfcl.ui.i18n.LocalIsEnglish
+import com.zalithfcl.ui.i18n.UiI18n
+import com.zalithfcl.ui.i18n.tr
 import com.zalithfcl.ui.screens.DownloadScreen
 import com.zalithfcl.ui.screens.HomeScreen
 import com.zalithfcl.ui.screens.LogViewScreen
@@ -79,14 +83,14 @@ import com.zalithfcl.ui.screens.MultiplayerScreen
 import com.zalithfcl.ui.screens.SettingsScreen
 import com.zalithfcl.ui.screens.VersionsScreen
 
-enum class ZalithRoute(val title: String) {
-    HOME("Fold Craft Launcher"),
-    VERSIONS("Quản lý phiên bản"),
-    DOWNLOAD("Tải về"),
-    ACCOUNTS("Quản lý tài khoản"),
-    MULTIPLAYER("Nhiều người chơi"),
-    LOGS("Nhật ký game"),
-    SETTINGS("Cài đặt")
+enum class ZalithRoute(val title: String, val titleEn: String) {
+    HOME("Fold Craft Launcher", "Fold Craft Launcher"),
+    VERSIONS("Quản lý phiên bản", "Versions"),
+    DOWNLOAD("Tải về", "Download"),
+    ACCOUNTS("Quản lý tài khoản", "Accounts"),
+    MULTIPLAYER("Nhiều người chơi", "Multiplayer"),
+    LOGS("Nhật ký game", "Logs"),
+    SETTINGS("Cài đặt", "Settings")
 }
 
 /**
@@ -213,6 +217,9 @@ fun ZalithMainScreen(
         renderers.firstOrNull { it.id == settings.rendererId }?.name ?: settings.rendererId
     }
 
+    val isEnglish = uiPrefs.languageIndex == 1
+    UiI18n.isEnglish = isEnglish
+    CompositionLocalProvider(LocalIsEnglish provides isEnglish) {
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = androidx.compose.ui.graphics.Color.Transparent
@@ -243,15 +250,15 @@ fun ZalithMainScreen(
                 AnimatedVisibility(visible = currentRoute != ZalithRoute.HOME) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { backDispatcher?.onBackPressed() ?: goBack() }) {
-                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại", modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = tr("Quay lại", "Back"), modifier = Modifier.size(22.dp))
                         }
                         IconButton(onClick = { navigateTo(ZalithRoute.HOME) }) {
-                            Icon(Icons.Rounded.Home, contentDescription = "Trang chủ", modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.Home, contentDescription = tr("Trang chủ", "Home"), modifier = Modifier.size(22.dp))
                         }
                     }
                 }
 
-                Crossfade(targetState = currentRoute.title, modifier = Modifier.weight(1f).padding(start = 10.dp), label = "topbar_title") { title ->
+                Crossfade(targetState = if (isEnglish) currentRoute.titleEn else currentRoute.title, modifier = Modifier.weight(1f).padding(start = 10.dp), label = "topbar_title") { title ->
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
@@ -282,7 +289,7 @@ fun ZalithMainScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = active.speedText.ifBlank { active.title.ifBlank { "Đang tải..." } },
+                                text = active.speedText.ifBlank { active.title.ifBlank { tr("Đang tải...", "Loading...") } },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
@@ -296,21 +303,21 @@ fun ZalithMainScreen(
                 IconButton(onClick = { navigateTo(ZalithRoute.DOWNLOAD) }) {
                     Icon(
                         Icons.Rounded.Download,
-                        contentDescription = "Tải về",
+                        contentDescription = tr("Tải về", "Download"),
                         tint = if (currentRoute == ZalithRoute.DOWNLOAD) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                 }
                 IconButton(onClick = { navigateTo(ZalithRoute.MULTIPLAYER) }) {
                     Icon(
                         Icons.Rounded.Groups,
-                        contentDescription = "Nhiều người chơi",
+                        contentDescription = tr("Nhiều người chơi", "Multiplayer"),
                         tint = if (currentRoute == ZalithRoute.MULTIPLAYER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                 }
                 IconButton(onClick = { navigateTo(ZalithRoute.LOGS) }) {
                     Icon(
                         Icons.Rounded.Article,
-                        contentDescription = "Nhật ký",
+                        contentDescription = tr("Nhật ký", "Logs"),
                         tint = if (currentRoute == ZalithRoute.LOGS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -324,7 +331,7 @@ fun ZalithMainScreen(
                     ) {
                         Icon(
                             Icons.Rounded.Checklist,
-                            contentDescription = "Tác vụ",
+                            contentDescription = tr("Tác vụ", "Tasks"),
                             tint = if (isTaskDrawerOpen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -332,7 +339,7 @@ fun ZalithMainScreen(
                 IconButton(onClick = { navigateTo(ZalithRoute.SETTINGS) }) {
                     Icon(
                         Icons.Rounded.Settings,
-                        contentDescription = "Cài đặt",
+                        contentDescription = tr("Cài đặt", "Settings"),
                         tint = if (currentRoute == ZalithRoute.SETTINGS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -686,7 +693,7 @@ fun ZalithMainScreen(
                             repository.ignoreUpdateTag(info.channel, info.versionTag)
                             startupUpdatePrompt = null
                         }
-                    ) { Text("Bỏ qua") }
+                    ) { Text(tr("Bỏ qua", "Skip")) }
                 },
                 confirmButton = {
                     androidx.compose.material3.Button(
@@ -705,9 +712,10 @@ fun ZalithMainScreen(
                                 }
                             }
                         }
-                    ) { Text("Cập nhật") }
+                    ) { Text(tr("Cập nhật", "Update")) }
                 }
             )
         }
+    }
     }
 }

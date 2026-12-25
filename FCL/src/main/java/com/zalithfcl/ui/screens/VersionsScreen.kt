@@ -1,5 +1,7 @@
 package com.zalithfcl.ui.screens
 
+import com.zalithfcl.ui.i18n.tr
+
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -311,7 +313,7 @@ fun VersionsScreen(
                 shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(vertical = 10.dp)
             ) {
-                Text("Thêm thư mục trò chơi", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tr("Thêm thư mục trò chơi", "Add game directory"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -345,7 +347,7 @@ fun VersionsScreen(
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Làm mới", style = MaterialTheme.typography.labelMedium)
+                            Text(tr("Làm mới", "Refresh"), style = MaterialTheme.typography.labelMedium)
                         }
                         FilledTonalButton(
                             onClick = onOpenDownload,
@@ -354,7 +356,7 @@ fun VersionsScreen(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Cài game mới", style = MaterialTheme.typography.labelMedium)
+                            Text(tr("Cài game mới", "Install game"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -371,19 +373,19 @@ fun VersionsScreen(
                         FilterChip(
                             selected = listFilter == "all",
                             onClick = { listFilter = "all" },
-                            label = { Text("Tất cả (${versions.size})") },
+                            label = { Text(tr("Tất cả (${versions.size})", "All (${versions.size})")) },
                             shape = RoundedCornerShape(50)
                         )
                         FilterChip(
                             selected = listFilter == "vanilla",
                             onClick = { listFilter = "vanilla" },
-                            label = { Text("Bản gốc ($vanillaCount)") },
+                            label = { Text(tr("Bản gốc ($vanillaCount)", "Vanilla ($vanillaCount)")) },
                             shape = RoundedCornerShape(50)
                         )
                         FilterChip(
                             selected = listFilter == "modded",
                             onClick = { listFilter = "modded" },
-                            label = { Text("Có thể cài mod ($moddedCount)") },
+                            label = { Text(tr("Có thể cài mod ($moddedCount)", "Moddable ($moddedCount)")) },
                             shape = RoundedCornerShape(50)
                         )
                     }
@@ -631,17 +633,17 @@ private fun VersionSettingsView(
     }
 
     val tabTitle = when (activeTab) {
-        "overview" -> "Tổng quan"
-        "config" -> "Cấu hình"
+        "overview" -> tr("Tổng quan", "Overview")
+        "config" -> tr("Cấu hình", "Config")
         "mods" -> "Mod"
-        "worlds" -> "Thế giới"
+        "worlds" -> tr("Thế giới", "Worlds")
         "resourcepacks" -> "Gói tài nguyên"
         "shaderpacks" -> "Gói shader"
         "horizon" -> "Horizon Rust"
         "hz_mods" -> "Horizon • Mod"
         "hz_shaders" -> "Horizon • Shader"
         "hz_res" -> "Horizon • Tài nguyên"
-        else -> "Cấu hình"
+        else -> tr("Cấu hình", "Config")
     }
 
     var resQuery by remember(versionId, activeTab) { mutableStateOf("") }
@@ -742,13 +744,13 @@ private fun VersionSettingsView(
                         )
                     }
                 }
-                RailItem("overview", "Tổng quan", Icons.Rounded.Dashboard)
-                RailItem("config", "Cấu hình", Icons.Rounded.Build)
+                RailItem("overview", tr("Tổng quan", "Overview"), Icons.Rounded.Dashboard)
+                RailItem("config", tr("Cấu hình", "Config"), Icons.Rounded.Build)
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                 RailItem("mods", "Mod", Icons.Rounded.Extension)
-                RailItem("worlds", "Thế giới", Icons.Rounded.Public)
-                RailItem("resourcepacks", "Tài nguyên", Icons.Rounded.Palette)
-                RailItem("shaderpacks", "Shader", Icons.Rounded.Lightbulb)
+                RailItem("worlds", tr("Thế giới", "Worlds"), Icons.Rounded.Public)
+                RailItem("resourcepacks", tr("Tài nguyên", "Resources"), Icons.Rounded.Palette)
+                RailItem("shaderpacks", tr("Shader", "Shaders"), Icons.Rounded.Lightbulb)
                 if (horizonSupported) {
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                     RailItem("horizon", "Horizon", Icons.Rounded.Bolt)
@@ -1494,7 +1496,7 @@ private fun VersionSettingsView(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Dùng cài đặt toàn cục (Global)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Dùng cài đặt toàn cục (Global)", "Use global settings"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text("Tắt để cấu hình riêng RAM, Java, Renderer, Vulkan cho bản này", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = usesGlobal, onCheckedChange = {
@@ -1512,7 +1514,7 @@ private fun VersionSettingsView(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Mod Loader & Thành phần", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text(tr("Mod Loader & Thành phần", "Mod Loader & Components"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         Text(
                             if (activeLoaders.isEmpty()) "Vanilla (Chưa cài Mod Loader) • MC ${versionSummary?.gameVersion.orEmpty()}"
                             else activeLoaders.joinToString(" • ") { "${it.label} ${it.version}" },
@@ -1531,7 +1533,7 @@ private fun VersionSettingsView(
                 ) {
                     Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Cài đặt / Cập nhật Mod Loader")
+                    Text(tr("Cài đặt / Cập nhật Mod Loader", "Install / Update Mod Loader"))
                 }
             }
         }
@@ -1840,7 +1842,7 @@ private fun VersionSettingsView(
         if (!usesGlobal) {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Renderer đồ họa", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(tr("Renderer đồ họa", "Graphics Renderer"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         renderers.forEach { r ->
                             val chipLabel = if (r.source.isNotBlank()) "${r.name} (${r.source})" else r.name
@@ -1861,6 +1863,17 @@ private fun VersionSettingsView(
                             Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Cài đặt $selectedLabel")
+                        }
+                    }
+                    HorizontalDivider()
+                    Text("Graphics Backend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("default", "opengl", "vulkan").forEach { backend ->
+                            FilterChip(
+                                selected = snapshot.graphicsBackend == backend,
+                                onClick = { update { graphicsBackend = backend } },
+                                label = { Text(backend.uppercase()) }
+                            )
                         }
                     }
                 }

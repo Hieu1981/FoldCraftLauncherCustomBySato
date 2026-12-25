@@ -1,5 +1,7 @@
 package com.zalithfcl.ui.screens
 
+import com.zalithfcl.ui.i18n.tr
+
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -186,7 +188,7 @@ fun HomeScreen(
     if (showRendererDialog) {
         AlertDialog(
             onDismissRequest = { showRendererDialog = false },
-            title = { Text("Chọn Renderer (FCL)") },
+            title = { Text(tr("Chọn Renderer (FCL)", "Select Renderer (FCL)")) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -227,7 +229,7 @@ fun HomeScreen(
                                     IconButton(onClick = { onConfigureRenderer(renderer) }) {
                                         Icon(
                                             imageVector = Icons.Rounded.Settings,
-                                            contentDescription = "Cài đặt ${renderer.name}",
+                                            contentDescription = tr("Cài đặt ${renderer.name}", "Configure ${renderer.name}"),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
@@ -239,10 +241,10 @@ fun HomeScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = onOpenRendererAdvanced) { Text("Nâng cao") }
+                TextButton(onClick = onOpenRendererAdvanced) { Text(tr("Nâng cao", "Advanced")) }
             },
             confirmButton = {
-                TextButton(onClick = { showRendererDialog = false }) { Text("Đóng") }
+                TextButton(onClick = { showRendererDialog = false }) { Text(tr("Đóng", "Close")) }
             }
         )
     }
@@ -359,14 +361,14 @@ private fun DockedActionMenu(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = selectedAccount?.username ?: "Thêm tài khoản",
+                            text = selectedAccount?.username ?: tr("Thêm tài khoản", "Add account"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = selectedAccount?.typeLabel ?: "Tài khoản offline",
+                            text = selectedAccount?.typeLabel ?: tr("Tài khoản offline", "Offline account"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -417,7 +419,7 @@ private fun DockedActionMenu(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Cài đặt phiên bản",
+                                contentDescription = tr("Cài đặt phiên bản", "Version settings"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp)
                             )
@@ -433,7 +435,7 @@ private fun DockedActionMenu(
                             .padding(vertical = 2.dp)
                     ) {
                         Text(
-                            text = selectedVersion ?: "Chọn phiên bản",
+                            text = selectedVersion ?: tr("Chọn phiên bản", "Select version"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -480,7 +482,7 @@ private fun DockedActionMenu(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Chơi ngay",
+                                contentDescription = tr("Chơi ngay", "Play now"),
                                 modifier = Modifier.size(26.dp)
                             )
                         }
@@ -550,7 +552,7 @@ private fun HomeGridContent(
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                     ) {
                         Text(
-                            text = "FCL • Giao diện Zalith 2",
+                            text = tr("FCL • Giao diện Zalith 2", "FCL • Zalith 2 UI"),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
@@ -560,7 +562,7 @@ private fun HomeGridContent(
                         )
                     }
                     Text(
-                        text = selectedVersion ?: "Chưa cài phiên bản Minecraft",
+                        text = selectedVersion ?: tr("Chưa cài phiên bản Minecraft", "No Minecraft version installed"),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -613,7 +615,7 @@ private fun HomeGridContent(
                         if (settings.autoMemory) "RAM Auto" else "${settings.maxMemoryMb} MB",
                         Modifier.weight(1f)
                     )
-                    StatusChip(Icons.Rounded.Layers, "${versions.size} bản", Modifier.weight(0.75f))
+                    StatusChip(Icons.Rounded.Layers, tr("${versions.size} bản", "${versions.size} versions"), Modifier.weight(0.75f))
                 }
             }
         }
@@ -654,7 +656,7 @@ private fun HomeGridContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "RAM đã sử dụng / khả dụng",
+                        text = tr("RAM đã sử dụng / khả dụng", "RAM used / available"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -695,7 +697,7 @@ private fun HomeGridContent(
         // HomeGrid Pinned Version Cards
         if (pinnedVersions.isNotEmpty()) {
             Text(
-                text = "Phiên bản ghim nhanh",
+                text = tr("Phiên bản ghim nhanh", "Pinned versions"),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -727,13 +729,13 @@ private fun HomeGridContent(
                 .height(86.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            QuickTile("Tải Game / Mod", "FCL & Modrinth", Icons.Rounded.Download, onOpenDownload, Modifier.weight(1f).fillMaxHeight())
+            QuickTile(tr("Tải Game / Mod", "Download"), "FCL & Modrinth", Icons.Rounded.Download, onOpenDownload, Modifier.weight(1f).fillMaxHeight())
             if (isHorizonSupported) {
                 QuickTile("Horizon Rust", "MC 26.3 Native", Icons.Rounded.Bolt, onLaunchHorizon, Modifier.weight(1f).fillMaxHeight())
             }
-            QuickTile("Chơi chung", "Terracotta", Icons.Rounded.Groups, onOpenMultiplayer, Modifier.weight(1f).fillMaxHeight())
-            QuickTile("Nút bấm ảo", "Layout FCL", Icons.Rounded.Gamepad, onOpenControllerEditor, Modifier.weight(1f).fillMaxHeight())
-            QuickTile("FCL Settings", "Cài đặt sâu", Icons.Rounded.Tune, onOpenSettings, Modifier.weight(1f).fillMaxHeight())
+            QuickTile(tr("Chơi chung", "Multiplayer"), "Terracotta", Icons.Rounded.Groups, onOpenMultiplayer, Modifier.weight(1f).fillMaxHeight())
+            QuickTile(tr("Nút bấm ảo", "Controls"), "Layout FCL", Icons.Rounded.Gamepad, onOpenControllerEditor, Modifier.weight(1f).fillMaxHeight())
+            QuickTile("FCL Settings", tr("Cài đặt sâu", "Core settings"), Icons.Rounded.Tune, onOpenSettings, Modifier.weight(1f).fillMaxHeight())
         }
     }
 }
@@ -794,7 +796,7 @@ private fun VersionHomeCard(
             ) {
                 Icon(
                     Icons.Rounded.Settings,
-                    contentDescription = "Cài đặt",
+                    contentDescription = tr("Cài đặt", "Settings"),
                     modifier = Modifier.size(16.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -809,7 +811,7 @@ private fun VersionHomeCard(
             ) {
                 Icon(
                     Icons.Rounded.PlayArrow,
-                    contentDescription = "Chơi",
+                    contentDescription = tr("Chơi", "Play"),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
                 )

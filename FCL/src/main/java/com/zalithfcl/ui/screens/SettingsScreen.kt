@@ -95,6 +95,7 @@ import com.zalithfcl.bridge.RuntimeSettingsSnapshot
 import com.zalithfcl.bridge.UiPreferences
 import com.zalithfcl.bridge.UpdateChannel
 import com.zalithfcl.bridge.UpdateCheckResult
+import com.zalithfcl.ui.i18n.tr
 import com.zalithfcl.ui.theme.ActionMenuSide
 import com.zalithfcl.ui.theme.ColorThemeType
 import com.zalithfcl.ui.theme.primaryDark
@@ -103,32 +104,23 @@ import kotlin.math.roundToInt
 
 private enum class SettingsTab(
     val title: String,
+    val titleEn: String,
     val icon: ImageVector,
     val divisionBefore: Boolean = false
 ) {
-    RENDERER("Renderer", Icons.Rounded.VideogameAsset),
-    GAME("Trò chơi", Icons.Rounded.RocketLaunch),
-    CONTROL("Điều khiển", Icons.Rounded.Gamepad),
-    LAUNCHER("Giao diện", Icons.Rounded.Palette),
-    FCL_DOWNLOAD("FCL: Tải về", Icons.Rounded.CloudDownload, divisionBefore = true),
-    FCL_CHECKS("FCL: Kiểm tra", Icons.Rounded.BugReport),
-    FCL_PLUGINS("FCL: Java/Plugin", Icons.Rounded.Extension),
-    ABOUT("Thông tin", Icons.Rounded.Info, divisionBefore = true)
+    RENDERER("Renderer", "Renderer", Icons.Rounded.VideogameAsset),
+    GAME("Trò chơi", "Game", Icons.Rounded.RocketLaunch),
+    CONTROL("Điều khiển", "Controls", Icons.Rounded.Gamepad),
+    LAUNCHER("Giao diện", "Appearance", Icons.Rounded.Palette),
+    FCL_DOWNLOAD("FCL: Tải về", "FCL: Download", Icons.Rounded.CloudDownload, divisionBefore = true),
+    FCL_CHECKS("FCL: Kiểm tra", "FCL: Checks", Icons.Rounded.BugReport),
+    FCL_PLUGINS("FCL: Java/Plugin", "FCL: Java/Plugin", Icons.Rounded.Extension),
+    ABOUT("Thông tin", "About", Icons.Rounded.Info, divisionBefore = true)
 }
 
 private val fclLanguages = listOf(
-    0 to "Hệ thống",
-    1 to "English",
-    2 to "简体中文",
-    3 to "Русский",
-    4 to "Português (BR)",
-    5 to "فارسی",
-    6 to "Українська",
-    7 to "Deutsch",
-    8 to "繁體中文 (HK)",
-    9 to "日本語",
-    10 to "Türkçe",
-    11 to "繁體中文 (TW)"
+    0 to "Tiếng Việt",
+    1 to "English"
 )
 
 /**
@@ -203,10 +195,10 @@ fun SettingsScreen(
                 NavigationRailItem(
                     selected = selectedTab == tab,
                     onClick = { selectedTab = tab },
-                    icon = { Icon(tab.icon, contentDescription = tab.title, modifier = Modifier.size(20.dp)) },
+                    icon = { Icon(tab.icon, contentDescription = tr(tab.title, tab.titleEn), modifier = Modifier.size(20.dp)) },
                     label = {
                         Text(
-                            text = tab.title,
+                            text = tr(tab.title, tab.titleEn),
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -731,9 +723,12 @@ fun SettingsScreen(
                             }
                         }
                         HorizontalDivider()
-                        Text("Ngôn ngữ tài nguyên FCL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Ngôn ngữ", "Language"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Hiện chỉ áp dụng cho giao diện/hộp thoại gốc của FCL (như bảng điều khiển trong game). Giao diện Compose Zalith 2 hiện chưa tách tài nguyên đa ngôn ngữ.",
+                            tr(
+                                "Áp dụng cho giao diện Zalith 2 và tài nguyên FCL (Tiếng Việt / English).",
+                                "Applies to both Zalith 2 UI and FCL resources (Vietnamese / English)."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1030,18 +1025,18 @@ fun SettingsScreen(
 
                 SettingsTab.ABOUT -> {
                     SettingsSectionCard("Fold Craft Launcher") {
-                        InfoLine("Người thực hiện chỉnh sửa UI", "Ikawa_Sato")
-                        InfoLine("Phiên bản chỉnh sửa", BuildConfig.VERSION_NAME)
-                        InfoLine("Phiên bản UI Zalith 2", "2.9.3")
-                        InfoLine("Phiên bản nhân FCL", "1.3.5.4")
-                        InfoLine("Package Name (đang cài)", context.packageName)
-                        InfoLine("Kiến trúc", "Giao diện Zalith 2 (Jetpack Compose) + Nhân FCL")
-                        InfoLine("Thư mục game chung", FCLPath.SHARED_COMMON_DIR ?: "-")
-                        InfoLine("Game riêng tư", FCLPath.PRIVATE_COMMON_DIR ?: "-")
+                        InfoLine(tr("Người thực hiện chỉnh sửa UI", "UI Mod Author"), "Ikawa_Sato")
+                        InfoLine(tr("Phiên bản chỉnh sửa", "Mod Version"), BuildConfig.VERSION_NAME)
+                        InfoLine(tr("Phiên bản UI Zalith 2", "Zalith 2 UI Version"), "2.9.3")
+                        InfoLine(tr("Phiên bản nhân FCL", "FCL Core Version"), "1.3.5.4")
+                        InfoLine(tr("Package Name (đang cài)", "Package Name"), context.packageName)
+                        InfoLine(tr("Kiến trúc", "Architecture"), tr("Giao diện Zalith 2 (Jetpack Compose) + Nhân FCL", "Zalith 2 UI (Jetpack Compose) + FCL Core"))
+                        InfoLine(tr("Thư mục game chung", "Shared Game Dir"), FCLPath.SHARED_COMMON_DIR ?: "-")
+                        InfoLine(tr("Game riêng tư", "Private Game Dir"), FCLPath.PRIVATE_COMMON_DIR ?: "-")
                         InfoLine("Control Layouts", FCLPath.CONTROLLER_DIR ?: "-")
                         InfoLine("Logs", FCLPath.LOG_DIR ?: "-")
                         InfoLine("Skins", FCLPath.SKIN_DIR ?: "-")
-                        InfoLine("Giấy phép", "GNU General Public License v3.0 (GPL-3.0)")
+                        InfoLine(tr("Giấy phép", "License"), "GNU General Public License v3.0 (GPL-3.0)")
                     }
                 }
             }

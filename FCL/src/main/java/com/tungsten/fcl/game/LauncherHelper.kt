@@ -374,7 +374,15 @@ class LauncherHelper(
         checkMod(fclBridge, gameVersion, scannedMods)
 
         val gameOption = GameOption(repository.getRunDirectory(selectedVersion).absolutePath)
-        gameOption.set("preferredGraphicsBackend", setting.graphicsBackend)
+        val backendValue = setting.graphicsBackend.trim().trim('"').lowercase().let {
+            when (it) {
+                "opengl", "vulkan", "default" -> it
+                else -> "default"
+            }
+        }
+        val existingBackend = gameOption.get("preferredGraphicsBackend")
+        val useQuotedBackend = existingBackend?.startsWith("\"") == true || gameVersion.startsWith("26.")
+        gameOption.set("preferredGraphicsBackend", if (useQuotedBackend) "\"$backendValue\"" else backendValue)
         gameOption.set("startedCleanly", "true")
         gameOption.save()
     }

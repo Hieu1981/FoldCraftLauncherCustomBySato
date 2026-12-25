@@ -1,5 +1,8 @@
 package com.zalithfcl.ui.screens
 
+import com.zalithfcl.ui.i18n.UiI18n
+import com.zalithfcl.ui.i18n.tr
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -51,7 +54,7 @@ fun LogViewScreen(
 
     val displayLog = remember(rawLog, filter) {
         if (filter.isBlank()) rawLog
-        else rawLog.lineSequence().filter { it.contains(filter, ignoreCase = true) }.joinToString("\n").ifBlank { "Không có dòng nào khớp \"$filter\"" }
+        else rawLog.lineSequence().filter { it.contains(filter, ignoreCase = true) }.joinToString("\n").ifBlank { UiI18n.tr("Không có dòng nào khớp \"$filter\"", "No lines matching \"$filter\"") }
     }
 
     Column(
@@ -68,28 +71,28 @@ fun LogViewScreen(
             OutlinedTextField(
                 value = filter,
                 onValueChange = { filter = it },
-                placeholder = { Text("Lọc log (ERROR, WARN, mixin...)") },
+                placeholder = { Text(tr("Lọc log (ERROR, WARN, mixin...)", "Filter logs (ERROR, WARN, mixin...)")) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = { rawLog = repository.readLatestLog() }) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Tải lại")
+                Icon(Icons.Rounded.Refresh, contentDescription = tr("Tải lại", "Refresh"))
             }
             IconButton(onClick = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("FCL Log", displayLog))
-                Toast.makeText(context, "Đã sao chép log", Toast.LENGTH_SHORT).show()
-            }) { Icon(Icons.Rounded.ContentCopy, contentDescription = "Sao chép") }
+                Toast.makeText(context, UiI18n.tr("Đã sao chép log", "Log copied"), Toast.LENGTH_SHORT).show()
+            }) { Icon(Icons.Rounded.ContentCopy, contentDescription = tr("Sao chép", "Copy")) }
             IconButton(onClick = {
                 (context as? AppCompatActivity)?.let { act ->
                     runCatching { shareLogFile(act, FCLPath.getLatestGameLog()) }
                 }
-            }) { Icon(Icons.Rounded.Share, contentDescription = "Chia sẻ") }
+            }) { Icon(Icons.Rounded.Share, contentDescription = tr("Chia sẻ", "Share")) }
             IconButton(onClick = {
                 repository.clearLatestLog()
                 rawLog = repository.readLatestLog()
-            }) { Icon(Icons.Rounded.Delete, contentDescription = "Xóa", tint = MaterialTheme.colorScheme.error) }
+            }) { Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa", "Clear"), tint = MaterialTheme.colorScheme.error) }
         }
 
         Card(
