@@ -627,9 +627,19 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
     assert old_was_in_game in src, "old_was_in_game not found in game/android.rs"
     src = src.replace(old_was_in_game, new_was_in_game, 1)
 
-    # 4. Drain FCL JNI input queue in about_to_wait
-    old_apply = """        self.apply_control_events(event_loop);"""
-    new_apply = """        self.apply_control_events(event_loop);
+    # 4. Drain FCL JNI input queue in about_to_wait (not in suspended()!)
+    old_apply = """        for (button, _) in self.releases.extract_if(.., |(_, at)| now >= *at) {
+            if let Some(game) = ready(&mut self.app) {
+                let _ = game.play_mouse(button, false);
+            }
+        }
+        self.apply_control_events(event_loop);"""
+    new_apply = """        for (button, _) in self.releases.extract_if(.., |(_, at)| now >= *at) {
+            if let Some(game) = ready(&mut self.app) {
+                let _ = game.play_mouse(button, false);
+            }
+        }
+        self.apply_control_events(event_loop);
         self.apply_fcl_inputs(event_loop);"""
     assert old_apply in src, "old_apply not found in game/android.rs"
     src = src.replace(old_apply, new_apply, 1)
