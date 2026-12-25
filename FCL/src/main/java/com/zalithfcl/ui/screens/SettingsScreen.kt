@@ -736,7 +736,15 @@ fun SettingsScreen(
                             fclLanguages.forEach { (idx, name) ->
                                 FilterChip(
                                     selected = uiPrefs.languageIndex == idx,
-                                    onClick = { onUpdateUiPrefs { it.copy(languageIndex = idx) } },
+                                    onClick = {
+                                        if (uiPrefs.languageIndex != idx) {
+                                            onUpdateUiPrefs { it.copy(languageIndex = idx) }
+                                            (context as? android.app.Activity)?.let { act ->
+                                                runCatching { com.tungsten.fcllibrary.util.LocaleUtils.changeLanguage(act, idx) }
+                                                act.recreate()
+                                            }
+                                        }
+                                    },
                                     label = { Text(name) }
                                 )
                             }
@@ -901,48 +909,6 @@ fun SettingsScreen(
                                 if (checkingChannel == UpdateChannel.CUSTOM_MOD) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                                 else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(" Kiểm tra cập nhật thủ công")
-                            }
-                            OutlinedButton(
-                                enabled = checkingChannel == null,
-                                onClick = {
-                                    scope.launch {
-                                        checkingChannel = UpdateChannel.ZALITH2
-                                        val res = repository.checkUpdateChannel(UpdateChannel.ZALITH2, respectIgnored = false)
-                                        checkingChannel = null
-                                        res.onSuccess { r ->
-                                            if (r != null) updateDialogResult = r
-                                            else android.widget.Toast.makeText(context, "Zalith Launcher 2 hiện đã ở bản mới nhất (2.9.3).", android.widget.Toast.LENGTH_SHORT).show()
-                                        }.onFailure { err ->
-                                            android.widget.Toast.makeText(context, "Lỗi kiểm tra Zalith 2: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                if (checkingChannel == UpdateChannel.ZALITH2) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" Kiểm tra Zalith Launcher 2")
-                            }
-                            OutlinedButton(
-                                enabled = checkingChannel == null,
-                                onClick = {
-                                    scope.launch {
-                                        checkingChannel = UpdateChannel.FCL_ORIGINAL
-                                        val res = repository.checkUpdateChannel(UpdateChannel.FCL_ORIGINAL, respectIgnored = false)
-                                        checkingChannel = null
-                                        res.onSuccess { r ->
-                                            if (r != null) updateDialogResult = r
-                                            else android.widget.Toast.makeText(context, "FCL gốc hiện đã ở bản mới nhất (1.3.5.3).", android.widget.Toast.LENGTH_SHORT).show()
-                                        }.onFailure { err ->
-                                            android.widget.Toast.makeText(context, "Lỗi kiểm tra FCL gốc: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                if (checkingChannel == UpdateChannel.FCL_ORIGINAL) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" Kiểm tra FCL gốc")
                             }
                             OutlinedButton(onClick = { repository.showChangelog() }, shape = RoundedCornerShape(14.dp)) {
                                 Text("Xem Changelog FCL")

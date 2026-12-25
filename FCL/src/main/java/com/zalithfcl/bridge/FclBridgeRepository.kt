@@ -1614,63 +1614,7 @@ class FclBridgeRepository(private val context: Context) {
         runCatching {
             val prefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
             when (channel) {
-                UpdateChannel.ZALITH2 -> {
-                    val res = githubApiGet("https://api.github.com/repos/ZalithLauncher/ZalithLauncher2/releases?per_page=5")
-                    val arr = com.google.gson.JsonParser.parseString(res).asJsonArray
-                    if (arr.size() == 0) return@runCatching null
-                    val rel = arr[0].asJsonObject
-                    val tag = rel.get("tag_name")?.asString ?: return@runCatching null
-                    if (!isRemoteTagNewer(tag, "2.9.3")) return@runCatching null
-                    if (respectIgnored && prefs.getString("ignore_update_zl2", null) == tag) return@runCatching null
-                    val prerelease = rel.get("prerelease")?.asBoolean == true
-                    val htmlUrl = rel.get("html_url")?.asString ?: "https://github.com/ZalithLauncher/ZalithLauncher2/releases"
-                    val assets = rel.getAsJsonArray("assets")
-                    var apkUrl: String? = null
-                    if (assets != null) {
-                        for (el in assets) {
-                            val obj = el.asJsonObject
-                            val name = obj.get("name")?.asString.orEmpty()
-                            val dl = obj.get("browser_download_url")?.asString.orEmpty()
-                            if (name.endsWith(".apk", true)) {
-                                if (name.contains("arm64", true) || apkUrl == null) apkUrl = dl
-                            }
-                        }
-                    }
-                    UpdateCheckResult(
-                        channel = channel,
-                        title = rel.get("name")?.asString?.takeIf { it.isNotBlank() } ?: "Zalith Launcher 2 ($tag)",
-                        versionTag = tag,
-                        isPrerelease = prerelease,
-                        notes = rel.get("body")?.asString?.take(1200) ?: "Có bản phát hành mới từ Zalith Launcher 2.",
-                        pageUrl = htmlUrl,
-                        apkDownloadUrl = apkUrl
-                    )
-                }
-
-                UpdateChannel.FCL_ORIGINAL -> {
-                    val res = NetworkUtils.doGet(NetworkUtils.toURL(UpdateChecker.UPDATE_CHECK_URL))
-                    val type = object : com.google.gson.reflect.TypeToken<ArrayList<com.tungsten.fcl.upgrade.RemoteVersion>>() {}.type
-                    val versions: ArrayList<com.tungsten.fcl.upgrade.RemoteVersion> =
-                        com.tungsten.fclcore.util.gson.JsonUtils.GSON.fromJson(res, type)
-                    val latest = versions
-                        .filter { it.versionCode > com.tungsten.fcl.BuildConfig.VERSION_CODE }
-                        .maxByOrNull { it.versionCode }
-                        ?: return@runCatching null
-                    val tag = latest.versionName ?: latest.versionCode.toString()
-                    if (respectIgnored && prefs.getString("ignore_update_fcl", null) == tag) return@runCatching null
-                    val desc = runCatching { latest.getDisplayDescription(context) }.getOrDefault("")
-                    UpdateCheckResult(
-                        channel = channel,
-                        title = "Fold Craft Launcher $tag",
-                        versionTag = tag,
-                        isPrerelease = latest.isBeta,
-                        notes = desc.ifBlank { "Có phiên bản mới từ Fold Craft Launcher gốc (${latest.date})." },
-                        pageUrl = latest.url?.takeIf { it.isNotBlank() }
-                            ?: latest.netdiskUrl?.takeIf { it.isNotBlank() }
-                            ?: "https://github.com/FCL-Team/FoldCraftLauncher/releases",
-                        apkDownloadUrl = latest.url?.takeIf { it.endsWith(".apk", true) }
-                    )
-                }
+                UpdateChannel.ZALITH2, UpdateChannel.FCL_ORIGINAL -> return@runCatching null
 
                 UpdateChannel.CUSTOM_MOD -> {
                     val res = githubApiGet("https://api.github.com/repos/Hieu1981/FoldCraftLauncherModUibySato/releases?per_page=10")
@@ -2169,7 +2113,7 @@ class FclBridgeRepository(private val context: Context) {
                 for (i in 0 until projects.length()) {
                     val p = projects.optJSONObject(i) ?: continue
                     val kind = p.optString("kind")
-                    if (kind !in setOf("shader", "shaderpack", "resourcepack", "mod")) continue
+                    if (kind !in setOf("shader", "shaderpack", "resourcepack", "mod", "modpack")) continue
                     val versions = p.optJSONArray("versions") ?: continue
                     if (versions.length() == 0) continue
                     val v = versions.optJSONObject(0) ?: continue
@@ -2213,6 +2157,7 @@ class FclBridgeRepository(private val context: Context) {
         return when (kind) {
             "shader", "shaderpack" -> File(runDir, "shaderpacks")
             "resourcepack" -> File(runDir, "resourcepacks")
+            "modpack" -> File(context.filesDir, "game/horizon-modpacks")
             else -> File(context.filesDir, "game/horizon-mods")
         }
     }

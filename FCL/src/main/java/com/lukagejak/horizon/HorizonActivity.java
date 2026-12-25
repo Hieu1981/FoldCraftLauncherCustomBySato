@@ -73,11 +73,16 @@ public class HorizonActivity extends NativeActivity {
     private final Object audioLock = new Object();
 
     private static volatile HorizonActivity activeInstance;
+    private boolean fclKeyboardForced;
 
     public static void toggleKeyboardFromFcl() {
         HorizonActivity act = activeInstance;
         if (act != null && !act.isFinishing() && !act.isDestroyed()) {
-            act.runOnUiThread(() -> act.keyboard(!act.keyboardShown));
+            act.runOnUiThread(() -> {
+                boolean show = !act.fclKeyboardForced && !act.keyboardShown;
+                act.fclKeyboardForced = show;
+                act.keyboard(show);
+            });
         }
     }
 
@@ -250,6 +255,9 @@ public class HorizonActivity extends NativeActivity {
                 boolean shown = insets.isVisible(WindowInsets.Type.ime());
                 if (shown != keyboardShown) {
                     keyboardShown = shown;
+                    if (!shown) {
+                        fclKeyboardForced = false;
+                    }
                     setOverlayImeHidden(shown);
                     nativeKeyboard(shown);
                 }
@@ -335,9 +343,16 @@ public class HorizonActivity extends NativeActivity {
                     }
                 });
                 return null;
-            case "keyboard":
-                runOnUiThread(() -> keyboard(arg.equals("1")));
+            case "keyboard": {
+                final boolean show = arg.equals("1");
+                runOnUiThread(() -> {
+                    if (!show && fclKeyboardForced) {
+                        return;
+                    }
+                    keyboard(show);
+                });
                 return null;
+            }
             case "gyroscope":
                 runOnUiThread(() -> gyroscope(arg.equals("1")));
                 return null;

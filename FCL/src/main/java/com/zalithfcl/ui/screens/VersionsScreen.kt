@@ -1213,6 +1213,7 @@ private fun VersionSettingsView(
                                         "shader" to "Shader (.hshader)",
                                         "shaderpack" to "Shaderpack (.zip)",
                                         "mod" to "Mod (.hmod)",
+                                        "modpack" to "Modpack (.hpack)",
                                         "resourcepack" to "Tài nguyên (.zip)"
                                     ).forEach { (kindKey, label) ->
                                         FilterChip(
