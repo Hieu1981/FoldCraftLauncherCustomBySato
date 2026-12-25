@@ -1074,8 +1074,10 @@ private fun VersionSettingsView(
                                     val dir = repository.horizonItemTargetDir(versionId, "mod")
                                     val saved = copyUriToDir(uri, dir)
                                     if (saved != null) {
+                                        val modId = repository.readHorizonModId(java.io.File(dir, saved))
+                                        if (modId != null) repository.setHorizonModEnabled(modId, true)
                                         hzInstalledTick++
-                                        android.widget.Toast.makeText(loaderCtx, "Đã cài $saved vào horizon-mods", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(loaderCtx, "Đã cài & bật $saved vào horizon-mods", android.widget.Toast.LENGTH_SHORT).show()
                                     } else {
                                         android.widget.Toast.makeText(loaderCtx, "Không thể cài tệp đã chọn", android.widget.Toast.LENGTH_SHORT).show()
                                     }
@@ -1237,6 +1239,14 @@ private fun VersionSettingsView(
                                     )
                                 } else {
                                     installedFiles.forEach { file ->
+                                        val isModFolder = hzManageFolder == "horizon-mods"
+                                        val modId = remember(file.name, isModFolder) {
+                                            if (isModFolder) repository.readHorizonModId(file) else null
+                                        }
+                                        val modStates = remember(hzInstalledTick, isModFolder) {
+                                            if (isModFolder) repository.readHorizonModStates() else emptyMap()
+                                        }
+                                        val modEnabled = modId != null && (modStates[modId] ?: false)
                                         val match = remember(file.name, hzManageFolder, hzItems) {
                                             findRegistryUpdate(file.name, hzManageFolder)
                                         }
@@ -1261,6 +1271,7 @@ private fun VersionSettingsView(
                                                 )
                                                 Text(
                                                     (if (sizeKb >= 1024) "${sizeKb / 1024} MB" else "$sizeKb KB") +
+                                                        (if (isModFolder && modId != null) (if (modEnabled) " • Đã bật" else " • Đang tắt") else "") +
                                                         when {
                                                             hasNewer -> " • Có bản mới v${match!!.version}"
                                                             hzUpdateChecked && match != null -> " • Đã mới nhất (v${match.version})"
@@ -1268,6 +1279,15 @@ private fun VersionSettingsView(
                                                         },
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = if (hasNewer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (isModFolder && modId != null) {
+                                                Switch(
+                                                    checked = modEnabled,
+                                                    onCheckedChange = { checked ->
+                                                        repository.setHorizonModEnabled(modId, checked)
+                                                        hzInstalledTick++
+                                                    }
                                                 )
                                             }
                                             if (hasNewer && match != null) {

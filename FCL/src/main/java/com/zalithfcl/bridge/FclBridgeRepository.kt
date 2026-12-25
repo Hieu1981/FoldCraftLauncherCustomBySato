@@ -2200,9 +2200,95 @@ class FclBridgeRepository(private val context: Context) {
                     tmp.copyTo(dest, overwrite = true)
                     tmp.delete()
                 }
+                if (item.kind == "mod") {
+                    val modId = readHorizonModId(dest) ?: item.id
+                    setHorizonModEnabled(modId, true)
+                }
                 dest
             }
         }
+
+    fun readHorizonModId(hmodFile: File): String? {
+        runCatching {
+            if (hmodFile.isFile) {
+                java.util.zip.ZipFile(hmodFile).use { zip ->
+                    val entry = zip.getEntry("horizon-mod.toml") ?: return@runCatching
+                    val text = zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                    val match = Regex("""^\s*id\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE).find(text)
+                    if (match != null) return match.groupValues[1].trim()
+                }
+            } else if (hmodFile.isDirectory) {
+                val toml = File(hmodFile, "horizon-mod.toml")
+                if (toml.isFile) {
+                    val text = toml.readText()
+                    val match = Regex("""^\s*id\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE).find(text)
+                    if (match != null) return match.groupValues[1].trim()
+                }
+            }
+        }
+        return hmodFile.nameWithoutExtension.substringBeforeLast("-").takeIf { it.isNotBlank() }
+    }
+
+    fun readHorizonModStates(): Map<String, Boolean> {
+        val cfg = File(context.filesDir, "game/horizon-mods.txt")
+        if (!cfg.isFile) return emptyMap()
+        val map = linkedMapOf<String, Boolean>()
+        runCatching {
+            cfg.readLines().forEach { line ->
+                val trimmed = line.trim()
+                if (trimmed.startsWith("mod.") && trimmed.contains(':')) {
+                    val key = trimmed.substringAfter("mod.").substringBefore(':').trim()
+                    val value = trimmed.substringAfter(':').trim().equals("true", ignoreCase = true)
+                    if (key.isNotEmpty()) map[key] = value
+                }
+            }
+        }
+        return map
+    }
+
+    fun setHorizonModEnabled(modId: String, enabled: Boolean) {
+        val id = modId.trim()
+        if (id.isEmpty()) return
+        runCatching {
+            val gameDir = File(context.filesDir, "game").apply { mkdirs() }
+            val cfg = File(gameDir, "horizon-mods.txt")
+            val lines = if (cfg.isFile) cfg.readLines().toMutableList() else mutableListOf()
+            val prefix = "mod.$id:"
+            val idx = lines.indexOfFirst { it.trim().startsWith(prefix) }
+            val entry = "$prefix$enabled"
+            if (idx >= 0) lines[idx] = entry else lines.add(entry)
+            cfg.writeText(lines.joinToString("\n") + "\n")
+        }
+    }
+
+    private fun syncHorizonModsTxt(gameDir: File) {
+        runCatching {
+            val modsDir = File(gameDir, "horizon-mods")
+            if (!modsDir.isDirectory) return
+            val states = readHorizonModStates().toMutableMap()
+            var changed = false
+            modsDir.listFiles()
+                ?.filter { (it.isFile && it.name.endsWith(".hmod", ignoreCase = true)) || it.isDirectory }
+                ?.forEach { file ->
+                    val id = readHorizonModId(file) ?: return@forEach
+                    if (!states.containsKey(id)) {
+                        states[id] = true
+                        changed = true
+                    }
+                }
+            if (changed) {
+                val cfg = File(gameDir, "horizon-mods.txt")
+                val existing = if (cfg.isFile) cfg.readLines().toMutableList() else mutableListOf()
+                for ((id, en) in states) {
+                    val prefix = "mod.$id:"
+                    val idx = existing.indexOfFirst { it.trim().startsWith(prefix) }
+                    val line = "$prefix$en"
+                    if (idx >= 0) existing[idx] = line else existing.add(line)
+                }
+                cfg.writeText(existing.joinToString("\n") + "\n")
+            }
+        }
+    }
 
     private fun linkSharedSubdir(horizonGameDir: File, sharedGameDir: File, subName: String) {
         val target = File(sharedGameDir, subName).apply { mkdirs() }
@@ -2295,6 +2381,7 @@ class FclBridgeRepository(private val context: Context) {
                 for (sub in listOf("saves", "resourcepacks", "shaderpacks", "screenshots")) {
                     linkSharedSubdir(horizonGameDir, sharedDir, sub)
                 }
+                syncHorizonModsTxt(horizonGameDir)
             }
         }
         val selectedAcc = Accounts.getSelectedAccount()
