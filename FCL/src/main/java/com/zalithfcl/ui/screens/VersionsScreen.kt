@@ -38,18 +38,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -485,30 +492,279 @@ private fun VersionSettingsView(
     var installedLoaders by remember(versionId) { mutableStateOf(repository.getInstalledLoaders(versionId)) }
     var showLoaderManagerDialog by remember { mutableStateOf(false) }
 
+    var activeTab by remember(versionId) { mutableStateOf("config") }
+    val horizonSupported = remember(versionId) { repository.isHorizonSupportedVersion(versionId) }
+    var horizonBackend by remember(versionId) { mutableStateOf(repository.getHorizonGraphicsBackend()) }
+    var horizonSafeVulkan by remember(versionId) { mutableStateOf(repository.getHorizonSafeVulkan()) }
+    val runDir = remember(versionId) { runCatching { repository.getRunDirForVersion(versionId) }.getOrNull() }
+    val hasModLoader = remember(installedLoaders) { installedLoaders.any { it.version != null } }
+
     fun update(block: com.tungsten.fcl.setting.VersionSetting.() -> Unit) {
         repository.updateVersionSetting(versionId, block)
         snapshot = repository.readVersionSettings(versionId)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val tabTitle = when (activeTab) {
+        "overview" -> "Tổng quan"
+        "config" -> "Cấu hình"
+        "worlds" -> "Thế giới"
+        "resourcepacks" -> "Gói tài nguyên"
+        "shaderpacks" -> "Gói shader"
+        "horizon" -> "Horizon Rust"
+        else -> "Cấu hình"
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Zalith2 Top Bar
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Quay lại") }
-            Text("Cài đặt: $versionId", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "Quản lý phiên bản - $tabTitle",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                versionId,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
             FilledTonalButton(onClick = onOpenMods, shape = RoundedCornerShape(12.dp)) {
                 Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(16.dp))
                 Text(" Mods")
             }
         }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Zalith2 Left Navigation Rail
+            Column(
+                modifier = Modifier
+                    .width(84.dp)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 6.dp, end = 4.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                @Composable
+                fun RailItem(id: String, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit = { activeTab = id }) {
+                    val selected = activeTab == id
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable(onClick = onClick)
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            icon,
+                            contentDescription = label,
+                            modifier = Modifier.size(20.dp),
+                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                RailItem("overview", "Tổng quan", Icons.Rounded.Dashboard)
+                RailItem("config", "Cấu hình", Icons.Rounded.Build)
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                RailItem("mods", "Mod", Icons.Rounded.Extension, onClick = onOpenMods)
+                RailItem("worlds", "Thế giới", Icons.Rounded.Public)
+                RailItem("resourcepacks", "Tài nguyên", Icons.Rounded.Palette)
+                RailItem("shaderpacks", "Shader", Icons.Rounded.Lightbulb)
+                if (horizonSupported) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    RailItem("horizon", "Horizon", Icons.Rounded.Bolt)
+                }
+            }
+
+            // Right Content Panel
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (activeTab) {
+                    "overview" -> {
+                        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(versionId, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "MC ${versionSummary?.gameVersion.orEmpty()}" + if (horizonSupported) " • Hỗ trợ Horizon Rust" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (horizonSupported) {
+                                    FilledTonalButton(
+                                        onClick = { repository.launchHorizon(loaderCtx, horizonBackend, versionId) },
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(" Horizon")
+                                    }
+                                }
+                            }
+                        }
+                        if (!hasModLoader) {
+                            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                    Text("Phiên bản này chưa có mod loader, không dùng mod Java được.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Thao tác nhanh", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Thư mục game: ${runDir?.absolutePath ?: "Không xác định"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { activeTab = "worlds" }, shape = RoundedCornerShape(50)) { Text("Thế giới") }
+                                    OutlinedButton(onClick = { activeTab = "resourcepacks" }, shape = RoundedCornerShape(50)) { Text("Resource pack") }
+                                    OutlinedButton(onClick = { activeTab = "shaderpacks" }, shape = RoundedCornerShape(50)) { Text("Shader") }
+                                    OutlinedButton(onClick = onOpenMods, shape = RoundedCornerShape(50)) { Text("Mod") }
+                                }
+                            }
+                        }
+                    }
+                    "worlds", "resourcepacks", "shaderpacks" -> {
+                        val subLabel = when (activeTab) {
+                            "worlds" -> "Thế giới (saves)"
+                            "resourcepacks" -> "Gói tài nguyên (resourcepacks)"
+                            else -> "Gói shader (shaderpacks)"
+                        }
+                        val folderName = if (activeTab == "worlds") "saves" else activeTab
+                        val subDir = remember(runDir, folderName) { runDir?.let { java.io.File(it, folderName) } }
+                        val entries = remember(subDir, activeTab) {
+                            subDir?.listFiles()?.sortedBy { it.name.lowercase() }?.toList().orEmpty()
+                        }
+                        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(subLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (horizonSupported) "Dùng chung giữa Minecraft gốc và Horizon Rust." else "Đường dẫn: ${subDir?.absolutePath.orEmpty()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (entries.isEmpty()) {
+                                    Text("Chưa có mục nào trong thư mục này.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    entries.forEach { file ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(
+                                                if (file.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Layers,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "horizon" -> if (horizonSupported) {
+                        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Horizon Rust (MC 26.3 Native)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    "Đồng bộ trực tiếp saves, resourcepacks, shaderpacks và screenshots với thư mục phiên bản gốc: ${runDir?.absolutePath.orEmpty()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Backend đồ họa", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("Vulkan (nhanh) hoặc OpenGL (tương thích)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = horizonBackend != "gl",
+                                            onClick = {
+                                                repository.setHorizonGraphicsBackend("vulkan")
+                                                horizonBackend = "vulkan"
+                                            },
+                                            label = { Text("Vulkan") }
+                                        )
+                                        FilterChip(
+                                            selected = horizonBackend == "gl",
+                                            onClick = {
+                                                repository.setHorizonGraphicsBackend("gl")
+                                                horizonBackend = "gl"
+                                            },
+                                            label = { Text("OpenGL") }
+                                        )
+                                    }
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Tắt HDR10 & Ray Queries", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("Khuyên bật trên Adreno 830 / Android 17 để tránh crash Vulkan", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = horizonSafeVulkan,
+                                        onCheckedChange = {
+                                            horizonSafeVulkan = it
+                                            repository.setHorizonSafeVulkan(it)
+                                        }
+                                    )
+                                }
+                                Button(
+                                    onClick = { repository.launchHorizon(loaderCtx, horizonBackend, versionId) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Khởi chạy Horizon Rust (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})")
+                                }
+                                Text(
+                                    "Lưu ý: Horizon sử dụng bộ shader/resource pack riêng trong thư mục dùng chung. Nhấn tab Tài nguyên / Shader bên trái để quản lý.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        // Existing "Cấu hình" cards below!
 
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -958,7 +1214,11 @@ private fun VersionSettingsView(
                 }
             }
         }
-    }
+                    } // else ("config")
+                } // when (activeTab)
+            } // right Column
+        } // main Row
+    } // outer Column
 }
 
 @Composable

@@ -2099,6 +2099,16 @@ class FclBridgeRepository(private val context: Context) {
         return text.takeIf { hasNewCrash }
     }
 
+    fun isHorizonSupportedVersion(versionId: String?): Boolean {
+        if (versionId.isNullOrBlank()) return false
+        return runCatching {
+            val repo = currentProfile().repository
+            val v = repo.getVersion(versionId)
+            val gameVer = if (v != null) repo.getGameVersion(v).orElse("") else ""
+            gameVer == "26.3" || gameVer.startsWith("26.3.") || versionId == "26.3" || versionId.startsWith("26.3")
+        }.getOrDefault(versionId == "26.3" || versionId.startsWith("26.3"))
+    }
+
     fun getHorizonGraphicsBackend(): String {
         return context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
             .getString("horizon_graphics_backend", "vulkan") ?: "vulkan"
@@ -2112,7 +2122,44 @@ class FclBridgeRepository(private val context: Context) {
             .apply()
     }
 
-    fun launchHorizon(activityContext: Context, backendOverride: String? = null) {
+    fun getHorizonSafeVulkan(): Boolean {
+        return context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .getBoolean("horizon_safe_vulkan", true)
+    }
+
+    fun setHorizonSafeVulkan(enabled: Boolean) {
+        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("horizon_safe_vulkan", enabled)
+            .apply()
+    }
+
+    private fun linkSharedSubdir(horizonGameDir: File, sharedGameDir: File, subName: String) {
+        val target = File(sharedGameDir, subName).apply { mkdirs() }
+        val link = File(horizonGameDir, subName)
+        runCatching {
+            val st = try { android.system.Os.lstat(link.absolutePath) } catch (_: Throwable) { null }
+            if (st != null && android.system.OsConstants.S_ISLNK(st.st_mode)) {
+                val curTarget = android.system.Os.readlink(link.absolutePath)
+                if (curTarget == target.absolutePath) return
+                link.delete()
+            } else if (link.exists() && link.isDirectory) {
+                link.listFiles()?.forEach { child ->
+                    val dst = File(target, child.name)
+                    if (!dst.exists()) {
+                        runCatching { child.copyRecursively(dst, overwrite = false) }
+                    }
+                }
+                link.deleteRecursively()
+            } else if (link.exists()) {
+                link.delete()
+            }
+            horizonGameDir.mkdirs()
+            android.system.Os.symlink(target.absolutePath, link.absolutePath)
+        }
+    }
+
+    fun launchHorizon(activityContext: Context, backendOverride: String? = null, versionIdOverride: String? = null) {
         dumpAndReadHorizonCrashLog()
         if (android.os.Build.VERSION.SDK_INT < 29) {
             toast("Horizon (Rust) yêu cầu Android 10 trở lên.")
@@ -2139,7 +2186,8 @@ class FclBridgeRepository(private val context: Context) {
             launcherDir.mkdirs()
             File(launcherDir, "fcl_horizon_backend.txt").writeText(if (backend == "gl") "gl" else "vulkan")
         }
-        // Disable HDR10 and hardware ray queries by default on Android to avoid Adreno Vulkan driver crashes.
+        // Apply HDR10 & hardware ray queries preference to horizon-graphics.txt.
+        val safeVulkan = getHorizonSafeVulkan()
         runCatching {
             val horizonHome = File(activityContext.filesDir, "horizon")
             horizonHome.mkdirs()
@@ -2154,8 +2202,8 @@ class FclBridgeRepository(private val context: Context) {
                 val idx = lines.indexOfFirst { it.startsWith(prefix) }
                 if (idx >= 0) lines[idx] = "$prefix$value" else lines.add("$prefix$value")
             }
-            setGfxOption("hdr", "false")
-            setGfxOption("rayTracing", "off")
+            setGfxOption("hdr", if (safeVulkan) "false" else "auto")
+            setGfxOption("rayTracing", if (safeVulkan) "off" else "auto")
             gfxFile.writeText(lines.joinToString("\n") + "\n")
         }
 
@@ -2164,8 +2212,20 @@ class FclBridgeRepository(private val context: Context) {
         val horizonMcDir = extDir?.let { File(it, "minecraft") }
         val preparedMarker = File(activityContext.filesDir, "horizon/.local/prepared-by-app")
         val repo = currentProfile().repository
-        val fcl263 = repo.versions.firstOrNull {
-            repo.getGameVersion(it).orElse("") == "26.3" || it.id == "26.3"
+        val fcl263 = (versionIdOverride?.let { runCatching { repo.getVersion(it) }.getOrNull() })
+            ?: repo.versions.firstOrNull {
+                repo.getGameVersion(it).orElse("") == "26.3" || it.id == "26.3"
+            }
+        // Share saves, resourcepacks, shaderpacks, and screenshots directly with FCL's run directory
+        val targetVerId = fcl263?.id ?: (_selectedVersionName.value ?: "")
+        if (targetVerId.isNotBlank()) {
+            runCatching {
+                val sharedDir = getRunDirForVersion(targetVerId)
+                val horizonGameDir = File(activityContext.filesDir, "game")
+                for (sub in listOf("saves", "resourcepacks", "shaderpacks", "screenshots")) {
+                    linkSharedSubdir(horizonGameDir, sharedDir, sub)
+                }
+            }
         }
         val selectedAcc = Accounts.getSelectedAccount()
         val controllerId = runCatching {

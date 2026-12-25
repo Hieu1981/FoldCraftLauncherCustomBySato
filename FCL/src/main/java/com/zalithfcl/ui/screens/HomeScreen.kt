@@ -119,6 +119,7 @@ fun HomeScreen(
     isRendererConfigurable: (Renderer) -> Boolean = { false },
     onConfigureRenderer: (Renderer) -> Unit = {},
     onOpenRendererAdvanced: () -> Unit = {},
+    isHorizonSupported: Boolean = false,
     horizonBackend: String = "vulkan",
     onSetHorizonBackend: (String) -> Unit = {},
     onLaunchHorizon: () -> Unit = {}
@@ -141,6 +142,7 @@ fun HomeScreen(
             onOpenMultiplayer = onOpenMultiplayer,
             onOpenControllerEditor = onOpenControllerEditor,
             onOpenSettings = onOpenSettings,
+            isHorizonSupported = isHorizonSupported,
             horizonBackend = horizonBackend,
             onSetHorizonBackend = onSetHorizonBackend,
             onLaunchHorizon = onLaunchHorizon
@@ -505,6 +507,7 @@ private fun HomeGridContent(
     onOpenMultiplayer: () -> Unit,
     onOpenControllerEditor: () -> Unit,
     onOpenSettings: () -> Unit,
+    isHorizonSupported: Boolean = false,
     horizonBackend: String = "vulkan",
     onSetHorizonBackend: (String) -> Unit = {},
     onLaunchHorizon: () -> Unit = {}
@@ -565,34 +568,36 @@ private fun HomeGridContent(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.align(Alignment.TopEnd),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.clickable {
-                            onSetHorizonBackend(if (horizonBackend == "gl") "vulkan" else "gl")
+                if (isHorizonSupported) {
+                    Row(
+                        modifier = Modifier.align(Alignment.TopEnd),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.clickable {
+                                onSetHorizonBackend(if (horizonBackend == "gl") "vulkan" else "gl")
+                            }
+                        ) {
+                            Text(
+                                text = if (horizonBackend == "gl") "OpenGL" else "Vulkan",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
-                    ) {
-                        Text(
-                            text = if (horizonBackend == "gl") "OpenGL" else "Vulkan",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Button(
-                        onClick = onLaunchHorizon,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Horizon Rust", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = onLaunchHorizon,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Horizon Rust", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
 
@@ -723,7 +728,9 @@ private fun HomeGridContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             QuickTile("Tải Game / Mod", "FCL & Modrinth", Icons.Rounded.Download, onOpenDownload, Modifier.weight(1f).fillMaxHeight())
-            QuickTile("Horizon Rust", "MC 26.3 Native", Icons.Rounded.Bolt, onLaunchHorizon, Modifier.weight(1f).fillMaxHeight())
+            if (isHorizonSupported) {
+                QuickTile("Horizon Rust", "MC 26.3 Native", Icons.Rounded.Bolt, onLaunchHorizon, Modifier.weight(1f).fillMaxHeight())
+            }
             QuickTile("Chơi chung", "Terracotta", Icons.Rounded.Groups, onOpenMultiplayer, Modifier.weight(1f).fillMaxHeight())
             QuickTile("Nút bấm ảo", "Layout FCL", Icons.Rounded.Gamepad, onOpenControllerEditor, Modifier.weight(1f).fillMaxHeight())
             QuickTile("FCL Settings", "Cài đặt sâu", Icons.Rounded.Tune, onOpenSettings, Modifier.weight(1f).fillMaxHeight())

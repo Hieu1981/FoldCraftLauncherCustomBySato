@@ -396,12 +396,15 @@ fun ZalithMainScreen(
                             isRendererConfigurable = { repository.hasRendererConfig(it) },
                             onConfigureRenderer = { repository.openRendererConfigDialog(context, it) },
                             onOpenRendererAdvanced = { repository.openRendererAdvancedDialog(context) },
+                            isHorizonSupported = remember(selectedVersion, versions) {
+                                repository.isHorizonSupportedVersion(selectedVersion)
+                            },
                             horizonBackend = horizonBackend,
                             onSetHorizonBackend = { b ->
                                 repository.setHorizonGraphicsBackend(b)
                                 horizonBackend = repository.getHorizonGraphicsBackend()
                             },
-                            onLaunchHorizon = { repository.launchHorizon(context, horizonBackend) }
+                            onLaunchHorizon = { repository.launchHorizon(context, horizonBackend, selectedVersion) }
                             )
                         }
 

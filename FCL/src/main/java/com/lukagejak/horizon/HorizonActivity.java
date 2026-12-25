@@ -63,6 +63,9 @@ public class HorizonActivity extends NativeActivity {
     private com.tungsten.fcl.control.GameMenu gameMenu;
     private HorizonFclBridge horizonBridge;
     private boolean overlayAttached;
+    private View splashOverlay;
+    private android.os.Handler splashHandler;
+    private long launchStartMs;
     private String toSave;
     private boolean keyboardShown;
     private SensorEventListener gyroscope;
@@ -122,6 +125,17 @@ public class HorizonActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         com.tungsten.fclauncher.bridge.FCLBridge.horizonSink = null;
+        if (splashHandler != null) {
+            splashHandler.removeCallbacksAndMessages(null);
+            splashHandler = null;
+        }
+        if (splashOverlay != null) {
+            try {
+                getWindowManager().removeViewImmediate(splashOverlay);
+            } catch (Throwable ignored) {
+            }
+            splashOverlay = null;
+        }
         if (overlayAttached && gameMenu != null) {
             try {
                 getWindowManager().removeViewImmediate(gameMenu.getLayout());
@@ -204,6 +218,7 @@ public class HorizonActivity extends NativeActivity {
                 }
                 getWindowManager().addView(gameMenu.getLayout(), params);
                 overlayAttached = true;
+                attachSplashOverlay();
             } catch (Throwable t) {
                 try {
                     java.io.File dir = new java.io.File(getFilesDir(), "launcher");
@@ -506,6 +521,139 @@ public class HorizonActivity extends NativeActivity {
         }
         String last = uri.getLastPathSegment();
         return last == null ? "file" : last;
+    }
+
+    private void attachSplashOverlay() {
+        if (isFinishing() || isDestroyed() || splashOverlay != null) {
+            return;
+        }
+        launchStartMs = System.currentTimeMillis();
+        float d = getResources().getDisplayMetrics().density;
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(android.graphics.Color.argb(235, 16, 18, 24));
+
+        android.widget.LinearLayout card = new android.widget.LinearLayout(this);
+        card.setOrientation(android.widget.LinearLayout.VERTICAL);
+        card.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        int padH = (int) (28 * d);
+        int padV = (int) (22 * d);
+        card.setPadding(padH, padV, padH, padV);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(android.graphics.Color.rgb(28, 31, 40));
+        bg.setCornerRadius(20 * d);
+        bg.setStroke((int) d, android.graphics.Color.argb(48, 255, 255, 255));
+        card.setBackground(bg);
+
+        android.widget.ProgressBar spinner = new android.widget.ProgressBar(this);
+        spinner.setIndeterminate(true);
+        card.addView(spinner);
+
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText("Đang khởi động Horizon (MC 26.3)");
+        title.setTextColor(android.graphics.Color.WHITE);
+        title.setTextSize(16f);
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        title.setPadding(0, (int) (14 * d), 0, (int) (4 * d));
+        card.addView(title);
+
+        android.widget.TextView sub = new android.widget.TextView(this);
+        sub.setText("Đang tải tài nguyên & khởi tạo đồ họa...");
+        sub.setTextColor(android.graphics.Color.argb(190, 210, 215, 230));
+        sub.setTextSize(12.5f);
+        card.addView(sub);
+
+        android.widget.FrameLayout.LayoutParams cardLp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER);
+        root.addView(card, cardLp);
+
+        try {
+            WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            params.token = getWindow().getDecorView().getWindowToken();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            getWindowManager().addView(root, params);
+            splashOverlay = root;
+            startSplashWatcher(sub);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void startSplashWatcher(android.widget.TextView statusView) {
+        splashHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        final java.io.File logFile = new java.io.File(getFilesDir(), "game/logs/latest.log");
+        final Runnable poll = new Runnable() {
+            @Override
+            public void run() {
+                if (splashOverlay == null || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                long elapsed = System.currentTimeMillis() - launchStartMs;
+                if (elapsed > 25000L) {
+                    dismissSplashOverlay();
+                    return;
+                }
+                try {
+                    if (logFile.isFile() && logFile.lastModified() >= launchStartMs - 1500L) {
+                        long len = logFile.length();
+                        if (len > 0) {
+                            int toRead = (int) Math.min(len, 16384L);
+                            try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(logFile, "r")) {
+                                raf.seek(len - toRead);
+                                byte[] buf = new byte[toRead];
+                                raf.readFully(buf);
+                                String tail = new String(buf, java.nio.charset.StandardCharsets.UTF_8);
+                                if (tail.contains("Horizon: first frame after")) {
+                                    dismissSplashOverlay();
+                                    return;
+                                } else if (tail.contains("Horizon: world renderer ready")) {
+                                    statusView.setText("Đang mở menu Minecraft...");
+                                } else if (tail.contains("Horizon: loading the title artwork")) {
+                                    statusView.setText("Đang tải giao diện trò chơi...");
+                                } else if (tail.contains("Horizon: resources loaded")) {
+                                    statusView.setText("Đang chuẩn bị trình kết xuất đồ họa...");
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (splashHandler != null) {
+                    splashHandler.postDelayed(this, 250L);
+                }
+            }
+        };
+        splashHandler.postDelayed(poll, 300L);
+    }
+
+    private void dismissSplashOverlay() {
+        View view = splashOverlay;
+        if (view == null) {
+            return;
+        }
+        splashOverlay = null;
+        if (splashHandler != null) {
+            splashHandler.removeCallbacksAndMessages(null);
+            splashHandler = null;
+        }
+        view.animate().alpha(0f).setDuration(220L).withEndAction(() -> {
+            try {
+                getWindowManager().removeViewImmediate(view);
+            } catch (Throwable ignored) {
+            }
+        }).start();
     }
 
     private void setOverlayImeHidden(boolean hidden) {
