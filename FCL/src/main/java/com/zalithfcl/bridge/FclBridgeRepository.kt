@@ -2308,10 +2308,22 @@ class FclBridgeRepository(private val context: Context) {
                 val pad = (18 * ctx.resources.displayMetrics.density).toInt()
                 setPadding(pad, pad, pad, pad)
                 addView(android.widget.ProgressBar(ctx).apply { isIndeterminate = true })
-                addView(android.widget.TextView(ctx).apply {
-                    text = if (needsPrepare) "Đang chuẩn bị Minecraft 26.3 (Horizon)..." else "Đang khởi chạy Minecraft 26.3..."
-                    textSize = 14f
+                addView(android.widget.LinearLayout(ctx).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
                     setPadding((14 * ctx.resources.displayMetrics.density).toInt(), 0, 0, 0)
+                    addView(android.widget.TextView(ctx).apply {
+                        text = if (needsPrepare) "Đang chuẩn bị Minecraft 26.3 (Horizon)..." else "Đang khởi chạy Minecraft 26.3..."
+                        textSize = 14f
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    })
+                    if (needsPrepare) {
+                        addView(android.widget.TextView(ctx).apply {
+                            text = "Lần đầu khởi động có thể mất một lúc để chuẩn bị và biên dịch tài nguyên, vui lòng không thoát ứng dụng."
+                            textSize = 12f
+                            alpha = 0.78f
+                            setPadding(0, (4 * ctx.resources.displayMetrics.density).toInt(), 0, 0)
+                        })
+                    }
                 })
             }
             android.app.AlertDialog.Builder(ctx)

@@ -732,6 +732,11 @@ fun SettingsScreen(
                         }
                         HorizontalDivider()
                         Text("Ngôn ngữ tài nguyên FCL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Hiện chỉ áp dụng cho giao diện/hộp thoại gốc của FCL (như bảng điều khiển trong game). Giao diện Compose Zalith 2 hiện chưa tách tài nguyên đa ngôn ngữ.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             fclLanguages.forEach { (idx, name) ->
                                 FilterChip(
@@ -1028,7 +1033,7 @@ fun SettingsScreen(
                         InfoLine("Người thực hiện chỉnh sửa UI", "Ikawa_Sato")
                         InfoLine("Phiên bản chỉnh sửa", BuildConfig.VERSION_NAME)
                         InfoLine("Phiên bản UI Zalith 2", "2.9.3")
-                        InfoLine("Phiên bản nhân FCL", "1.3.5.3")
+                        InfoLine("Phiên bản nhân FCL", "1.3.5.4")
                         InfoLine("Package Name (đang cài)", context.packageName)
                         InfoLine("Kiến trúc", "Giao diện Zalith 2 (Jetpack Compose) + Nhân FCL")
                         InfoLine("Thư mục game chung", FCLPath.SHARED_COMMON_DIR ?: "-")
@@ -1087,9 +1092,6 @@ fun SettingsScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = { profilePathDraft = FCLPath.SHARED_COMMON_DIR ?: profilePathDraft }) {
-                            Text("Zalith2 chung")
-                        }
                         TextButton(onClick = { profilePathDraft = "/storage/emulated/0/FCL/.minecraft" }) {
                             Text("FCL cũ")
                         }

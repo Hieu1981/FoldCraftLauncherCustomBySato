@@ -59,7 +59,7 @@ public class LocaleUtils {
         SharedPreferences sharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
         @SuppressLint("CommitPrefEdits") SharedPreferences.Editor editor = sharedPreferences.edit();
         editor.putInt("lang", lang);
-        editor.apply();
+        editor.commit();
     }
 
     private static Context updateResources(Context context, int lang) {

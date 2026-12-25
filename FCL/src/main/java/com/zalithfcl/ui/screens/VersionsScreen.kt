@@ -1004,7 +1004,7 @@ private fun VersionSettingsView(
                                 )
                             }
                         }
-                        } // end if (activeTab == "horizon")
+                        } else { // only for hz_mods, hz_shaders, hz_res tabs
 
                         // Official Horizon Rust Registry Browser (paginated, 5 items/page) + Installed Manager
                         val hzScope = rememberCoroutineScope()
@@ -1485,6 +1485,7 @@ private fun VersionSettingsView(
                                 }
                             }
                         }
+                        } // end else (hz_mods, hz_shaders, hz_res)
                     }
                     else -> {
                         // Existing "Cấu hình" cards below!
