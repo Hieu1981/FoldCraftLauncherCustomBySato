@@ -76,24 +76,16 @@ public class HorizonActivity extends NativeActivity {
     private boolean fclKeyboardForced;
     private volatile boolean logTailRunning;
 
+    static native void nativeFclSetSurfaceSize(int width, int height);
+
     public static void applyWindowResolution(int width, int height, int screenW, int screenH) {
-        HorizonActivity act = activeInstance;
-        if (act == null || act.isFinishing() || act.isDestroyed()) {
+        if (width <= 0 || height <= 0) {
             return;
         }
-        act.runOnUiThread(() -> {
-            try {
-                if (width >= screenW && height >= screenH) {
-                    act.getWindow().setLayout(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT);
-                } else {
-                    act.getWindow().setGravity(android.view.Gravity.CENTER);
-                    act.getWindow().setLayout(width, height);
-                }
-            } catch (Throwable ignored) {
-            }
-        });
+        try {
+            nativeFclSetSurfaceSize(width, height);
+        } catch (Throwable ignored) {
+        }
     }
 
     private void exportActiveDnsServers() {

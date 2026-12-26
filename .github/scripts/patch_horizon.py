@@ -160,6 +160,7 @@ pub enum FclInputEvent {
     CursorPos { x: f32, y: f32 },
     LookDelta { dx: f32, dy: f32 },
     Char { ch: char },
+    SurfaceSize { width: i32, height: i32 },
 }
 
 static FCL_INPUTS: Mutex<VecDeque<FclInputEvent>> = Mutex::new(VecDeque::new());
@@ -271,6 +272,18 @@ extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclGetFps<'c
     _class: JClass<'caller>,
 ) -> jni::sys::jint {
     0
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_lukagejak_horizon_HorizonActivity_nativeFclSetSurfaceSize<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    width: jni::sys::jint,
+    height: jni::sys::jint,
+) {
+    if width > 0 && height > 0 {
+        push_fcl_input(FclInputEvent::SurfaceSize { width, height });
+    }
 }
 """
     p.write_text(src + addition, encoding="utf-8")
@@ -822,6 +835,32 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                 jni::FclInputEvent::Char { ch } => {
                     if let Some(game) = ready(&mut self.app) {
                         game.pad_osk_output(osk::Output::Text(ch.to_string()));
+                    }
+                }
+                jni::FclInputEvent::SurfaceSize { width, height } => {
+                    if let Some(window) = self.window() {
+                        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                        if let Ok(wh) = window.window_handle() {
+                            if let RawWindowHandle::AndroidNdk(ndk) = wh.as_raw() {
+                                unsafe extern "C" {
+                                    fn ANativeWindow_setBuffersGeometry(
+                                        window: *mut std::ffi::c_void,
+                                        width: i32,
+                                        height: i32,
+                                        format: i32,
+                                    ) -> i32;
+                                }
+                                let _ = unsafe {
+                                    ANativeWindow_setBuffersGeometry(
+                                        ndk.a_native_window.as_ptr(),
+                                        width,
+                                        height,
+                                        0,
+                                    )
+                                };
+                                log::info!("Horizon: ANativeWindow_setBuffersGeometry({width}x{height})");
+                            }
+                        }
                     }
                 }
             }
