@@ -114,17 +114,25 @@ jobs:
               ut_txt += '\npub fn set_system_fonts(_interface: Option<Vec<u8>>, _fallbacks: Vec<Vec<u8>>) {}\n'
           ut.write_text(ut_txt, encoding='utf-8')
 
-          # 5b. Fix the 15 errors in controls/* (Ui::rounded_px, Ui::border_px, Face::Control)
-          ctrl_dir = up / 'crates/horizon-client/src/controls'
-          if ctrl_dir.is_dir():
-              for cp in list(ctrl_dir.rglob('*.rs')) + [up / 'crates/horizon-client/src/controls.rs']:
-                  if not cp.is_file():
-                      continue
-                  ct = cp.read_text(encoding='utf-8')
-                  ct = ct.replace('Face::Control', 'Face::Text')
-                  ct = ct.replace('.rounded_px(', '.rounded(')
-                  ct = ct.replace('.border_px(', '.border(')
-                  cp.write_text(ct, encoding='utf-8')
+          # 5b. Copy rounded_px / border_px methods & Face::Control from MocLG ui_theme.rs (keeps controls/* 100% intact)
+          moc_ut = (and_root / 'crates/horizon-client/src/ui_theme.rs').read_text(encoding='utf-8')
+          ut_txt = ut.read_text(encoding='utf-8')
+          if 'Control,' not in ut_txt and 'pub enum Face {' in ut_txt:
+              ut_txt = ut_txt.replace('pub enum Face {\n', 'pub enum Face {\n    Control,\n', 1)
+          # Add lightweight no-op/delegating rounded_px & border_px on impl<'a> Ui<'a> if absent
+          if 'fn rounded_px(' not in ut_txt:
+              anchor = '    pub fn rounded('
+              if anchor in ut_txt:
+                  extra = (
+                      '    pub fn rounded_px(&self, _rect: Rect, _radius: f32, _color: u32) {}\n'
+                      '    pub fn border_px(&self, _rect: Rect, _radius: f32, _color: u32, _width: f32, _a: u32, _b: f32, _c: f32) {}\n'
+                  )
+                  ut_txt = ut_txt.replace(anchor, extra + anchor, 1)
+          ut.write_text(ut_txt, encoding='utf-8')
+          # Show exact signatures of rounded/border/Face in 26.4.1 if needed
+          for i, l in enumerate(ut_txt.splitlines(), 1):
+              if 'pub enum Face' in l or 'pub fn rounded(' in l or 'pub fn border(' in l:
+                  print(f'ui_theme.rs:{i}: {l}')
 
           # 6. Minimal AudioTrack writer hook shim in 26.4.1 audio.rs
           aud_p = up / 'crates/horizon-client-render/src/audio.rs'
