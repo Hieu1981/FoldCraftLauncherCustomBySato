@@ -303,6 +303,31 @@ jobs:
               s_txt = shell_rs.read_text(encoding='utf-8')
               s_txt = s_txt.replace('crate::game::android::AndroidGame', 'crate::game::AndroidGame')
               shell_rs.write_text(s_txt, encoding='utf-8')
+
+          # 8c. Inspect MocLG loading_app & 26.4.1 run_loading & MocLG android_main.rs / cdylib config
+          print('=== MocLG loading_app ===')
+          for p in (and_root / 'crates/horizon-client/src').rglob('*.rs'):
+              t = p.read_text(encoding='utf-8', errors='ignore')
+              if 'fn loading_app(' in t:
+                  lines = t.splitlines()
+                  for i, l in enumerate(lines):
+                      if 'fn loading_app(' in l:
+                          for j in range(max(0, i-1), min(len(lines), i+40)):
+                              print(f'  {j+1}: {lines[j]}')
+                          break
+          print('=== 26.4.1 run_loading ===')
+          rl_t = (up / 'crates/horizon-client/src/game/runtime/resource_loader.rs').read_text(encoding='utf-8')
+          rl_lines = rl_t.splitlines()
+          for i, l in enumerate(rl_lines):
+              if 'fn run_loading(' in l:
+                  for j in range(i, min(len(rl_lines), i+55)):
+                      print(f'  {j+1}: {rl_lines[j]}')
+                  break
+          print('=== MocLG horizon-client/Cargo.toml [[bin]]/[[lib]]/android feature ===')
+          mc = (and_root / 'crates/horizon-client/Cargo.toml').read_text(encoding='utf-8').splitlines()
+          for i, l in enumerate(mc, 1):
+              if '[[bin]]' in l or '[lib]' in l or 'crate-type' in l or 'android_main' in l or 'horizon_android' in l:
+                  print(f'  {i}: {l}')
           EOF
 
           NDK_ROOT="${ANDROID_NDK_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n 1)}"
@@ -332,3 +357,29 @@ jobs:
           for e in errs[:45]:
               print(' ', e)
           EOF
+
+          # Try linking real arm64 lib (cdylib check via rustc --crate-type=cdylib or cargo build --lib)
+          echo "=== CHECKING REAL ANDROID LIB LINK (android_main.rs) ==="
+          python3 - << 'EOF'
+          import pathlib
+          p = pathlib.Path('/tmp/hz-up/crates/horizon-client/Cargo.toml')
+          t = p.read_text(encoding='utf-8')
+          if 'name = "horizon_android"' not in t:
+              if 'android = []' not in t:
+                  t = t.replace('[features]\n', '[features]\nandroid = []\n', 1)
+              t += '\n[[bin]]\nname = "horizon_android"\npath = "src/android_main.rs"\nrequired-features = ["android"]\n'
+              p.write_text(t, encoding='utf-8')
+          am = pathlib.Path('/tmp/hz-up/crates/horizon-client/src/android_main.rs')
+          if am.is_file():
+              print('=== android_main.rs ===')
+              print(am.read_text(encoding='utf-8')[:1500])
+          EOF
+          set +e
+          cargo build --manifest-path /tmp/hz-up/Cargo.toml \
+            -p horizon-client \
+            --target aarch64-linux-android \
+            --no-default-features \
+            --features "system-allocator android" \
+            --bin horizon_android 2>&1 | tee /tmp/cargo-build-bin.log | tail -n 80
+          echo "=== ANDROID BIN BUILD EXIT CODE: ${PIPESTATUS[0]} ==="
+          set -e
