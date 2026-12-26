@@ -133,16 +133,49 @@ jobs:
           ut.write_text(ut_txt, encoding='utf-8')
           print('Patched ui_theme.rs Control?', 'Control,' in ut_txt, 'rounded_px?', 'fn rounded_px(' in ut_txt)
 
-          # 6. Minimal AudioTrack writer hook shim in 26.4.1 audio.rs
+          # 6. Minimal AudioTrack writer hook + Audio::set_output shim in 26.4.1 audio.rs
           aud_p = up / 'crates/horizon-client-render/src/audio.rs'
           aud_txt = aud_p.read_text(encoding='utf-8')
           if 'fn set_android_audio_writer(' not in aud_txt:
-              aud_txt += '\npub type AndroidAudioWriter = Box<dyn Fn(&[u8]) + Send + Sync>;\npub fn set_android_audio_writer(_w: AndroidAudioWriter) {}\n'
+              aud_txt += (
+                  '\npub type AndroidAudioWriter = Box<dyn Fn(&[u8]) + Send + Sync>;\n'
+                  'pub fn set_android_audio_writer(_w: AndroidAudioWriter) {}\n'
+                  'impl Audio {\n'
+                  '    pub fn set_output(&mut self, _target: Option<&str>) {}\n'
+                  '}\n'
+              )
               aud_p.write_text(aud_txt, encoding='utf-8')
+
+          # 6b. Add #[cfg(target_os = "android")] pub mod android; in crates/horizon-client/src/lib.rs
+          lib_p = up / 'crates/horizon-client/src/lib.rs'
+          if lib_p.is_file():
+              lib_txt = lib_p.read_text(encoding='utf-8')
+              if 'mod android;' not in lib_txt:
+                  lib_txt = '#[cfg(target_os = "android")]\npub mod android;\n' + lib_txt
+                  lib_p.write_text(lib_txt, encoding='utf-8')
+
+          # 6c. Add game_ref(&self) -> &Game<'a> to GameApp trait so &Box<dyn GameApp> can read settings
+          hook_p = up / 'crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs'
+          if hook_p.is_file():
+              hook_txt = hook_p.read_text(encoding='utf-8')
+              if 'fn game_ref(' not in hook_txt:
+                  hook_txt = hook_txt.replace(
+                      '    fn game(&mut self) -> &mut Game<\'a>;\n',
+                      '    fn game(&mut self) -> &mut Game<\'a>;\n    fn game_ref(&self) -> &Game<\'a>;\n',
+                      1,
+                  )
+                  hook_txt = hook_txt.replace(
+                      '    fn game(&mut self) -> &mut Game<\'a> {\n        self\n    }\n',
+                      '    fn game(&mut self) -> &mut Game<\'a> {\n        self\n    }\n    fn game_ref(&self) -> &Game<\'a> {\n        self\n    }\n',
+                      1,
+                  )
+                  hook_p.write_text(hook_txt, encoding='utf-8')
 
           # 7. Update runtime/android.rs refs
           ga_txt = dst_game_and.read_text(encoding='utf-8')
           ga_txt = ga_txt.replace('split.host', 'split.game()')
+          ga_txt = ga_txt.replace('App::Ready(split) => split.game().settings.gui_scale_inputs()', 'App::Ready(split) => split.game_ref().settings.gui_scale_inputs()')
+          ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT.store(', 'let _ = (')
           ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT', '240u32')
           ga_txt = ga_txt.replace('super::resource_loader::loading_app', 'super::super::resource_loader::loading_app')
           dst_game_and.write_text(ga_txt, encoding='utf-8')
