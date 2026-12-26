@@ -62,32 +62,33 @@ jobs:
           dst_game_and.parent.mkdir(parents=True, exist_ok=True)
           shutil.copy2(and_root / 'crates/horizon-client/src/game/android.rs', dst_game_and)
 
-          # 2. Relax forbid(unsafe_code) & declare android/controls in client_lib.rs
+          # 2. Check where MocLG declares mod android and its Android dependencies
+          print('=== MocLG mod android declarations ===')
+          for p in (and_root / 'crates/horizon-client/src').rglob('*.rs'):
+              txt = p.read_text(encoding='utf-8', errors='ignore')
+              for i, line in enumerate(txt.splitlines(), 1):
+                  if 'mod android;' in line:
+                      print(f'  {p.relative_to(and_root)}:{i}: {line}')
+
           cl = up / 'crates/horizon-client/src/client_lib.rs'
           cl_txt = cl.read_text(encoding='utf-8')
           cl_txt = cl_txt.replace('#![forbid(unsafe_code)]', '#![allow(unsafe_code)]', 1)
-          add_mods = ''
-          if 'mod android;' not in cl_txt:
-              add_mods += '#[cfg(target_os = "android")]\npub mod android;\n'
           if 'mod controls;' not in cl_txt:
-              add_mods += 'pub mod controls;\n'
-          if add_mods:
-              cl.write_text(cl_txt.replace('pub mod advancements;\n', add_mods + 'pub mod advancements;\n', 1), encoding='utf-8')
-          else:
-              cl.write_text(cl_txt, encoding='utf-8')
+              cl_txt = cl_txt.replace('pub mod advancements;\n', 'pub mod controls;\npub mod advancements;\n', 1)
+          cl.write_text(cl_txt, encoding='utf-8')
 
-          # 3. Copy Android deps from MocLG horizon-client/Cargo.toml into upstream
+          # Also copy Android deps from MocLG horizon-client/Cargo.toml
           moc_cargo = (and_root / 'crates/horizon-client/Cargo.toml').read_text(encoding='utf-8')
           up_cargo_p = up / 'crates/horizon-client/Cargo.toml'
           up_cargo = up_cargo_p.read_text(encoding='utf-8')
+          print('=== MocLG horizon-client/Cargo.toml android lines ===')
+          for i, line in enumerate(moc_cargo.splitlines(), 1):
+              if 'android' in line.lower() or 'jni' in line.lower() or 'ndk' in line.lower():
+                  print(f'  {i}: {line}')
           marker = '[target.\'cfg(target_os = "android")\'.dependencies]'
           if marker in moc_cargo and marker not in up_cargo:
-              block = moc_cargo[moc_cargo.index(marker):]
-              # Take up to next blank-then-section header
-              parts = block.split('\n[', 1)
-              android_deps = parts[0].strip()
-              print('=== Copying Android deps ===\n' + android_deps)
-              up_cargo += '\n\n' + android_deps + '\n'
+              block = moc_cargo[moc_cargo.index(marker):].split('\n[', 1)[0].strip()
+              up_cargo += '\n\n' + block + '\n'
               up_cargo_p.write_text(up_cargo, encoding='utf-8')
 
           # 4. Also check android_deps in horizon-client-input/Cargo.toml
