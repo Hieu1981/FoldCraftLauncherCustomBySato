@@ -251,23 +251,41 @@ jobs:
               encoding='utf-8',
           )
 
-          # 6f. Add loading_app shim in resource_loader.rs using crate-local Result/Error (generic options)
+          # 6f. Wire REAL loading_app in resource_loader.rs by slicing 26.4.1's own run_loading body!
           rl_p = up / 'crates/horizon-client/src/game/runtime/resource_loader.rs'
           if rl_p.is_file():
               rl_txt = rl_p.read_text(encoding='utf-8')
               if 'fn loading_app(' not in rl_txt:
-                  rl_txt += (
-                      '\n#[cfg(target_os = "android")]\n'
-                      'pub(super) fn loading_app<O>(\n'
-                      '    _options: O,\n'
-                      '    _settings: Settings,\n'
-                      '    _vanilla_root: std::path::PathBuf,\n'
-                      '    _world: Option<String>,\n'
-                      '    _started: std::time::Instant,\n'
-                      ') -> Result<super::loading_screen::App> {\n'
-                      '    Err("loading_app shim placeholder".into())\n'
-                      '}\n'
+                  # Find run_loading signature and body up to `let mut app = App::Loading`
+                  m = _re.search(
+                      r'(pub\(super\) fn run_loading\([^)]*\)\s*->\s*Result<\(\)>\s*\{)(.*?)(let mut app = App::Loading\(Box::new\(loading\)\);)',
+                      rl_txt,
+                      _re.S,
                   )
+                  if m:
+                      body = m.group(2)
+                      rl_txt += (
+                          '\n#[cfg(target_os = "android")]\n'
+                          'pub(super) fn loading_app(\n'
+                          '    options: Options,\n'
+                          '    settings: Settings,\n'
+                          '    vanilla_root: PathBuf,\n'
+                          '    pack_error: Option<String>,\n'
+                          '    started: Instant,\n'
+                          ') -> Result<App> {\n'
+                          + body
+                          + '    Ok(App::Loading(Box::new(loading)))\n'
+                          '}\n'
+                      )
+                      print('[OK] Wired REAL loading_app from 26.4.1 run_loading!')
+                  else:
+                      print('[WARN] Could not regex-extract run_loading body; using fallback')
+                      rl_txt += (
+                          '\n#[cfg(target_os = "android")]\n'
+                          'pub(super) fn loading_app<O>(_options: O, _settings: Settings, _vanilla_root: PathBuf, _world: Option<String>, _started: Instant) -> Result<App> {\n'
+                          '    Err("loading_app extract failed".into())\n'
+                          '}\n'
+                      )
                   rl_p.write_text(rl_txt, encoding='utf-8')
 
           # 7. Update runtime/android.rs refs
@@ -358,28 +376,48 @@ jobs:
               print(' ', e)
           EOF
 
-          # Try linking real arm64 lib (cdylib check via rustc --crate-type=cdylib or cargo build --lib)
-          echo "=== CHECKING REAL ANDROID LIB LINK (android_main.rs) ==="
+          # Build REAL libhorizon_android.so (cdylib) via thin wrapper crate
+          echo "=== BUILDING REAL libhorizon_android.so (cdylib) ==="
           python3 - << 'EOF'
           import pathlib
-          p = pathlib.Path('/tmp/hz-up/crates/horizon-client/Cargo.toml')
-          t = p.read_text(encoding='utf-8')
-          if 'name = "horizon_android"' not in t:
-              if 'android = []' not in t:
-                  t = t.replace('[features]\n', '[features]\nandroid = []\n', 1)
-              t += '\n[[bin]]\nname = "horizon_android"\npath = "src/android_main.rs"\nrequired-features = ["android"]\n'
-              p.write_text(t, encoding='utf-8')
-          am = pathlib.Path('/tmp/hz-up/crates/horizon-client/src/android_main.rs')
-          if am.is_file():
-              print('=== android_main.rs ===')
-              print(am.read_text(encoding='utf-8')[:1500])
+          up = pathlib.Path('/tmp/hz-up')
+          wrap = up / 'crates/horizon-android-cdylib'
+          (wrap / 'src').mkdir(parents=True, exist_ok=True)
+          (wrap / 'Cargo.toml').write_text(
+              '[package]\n'
+              'name = "horizon-android-cdylib"\n'
+              'version = "0.1.0"\n'
+              'edition = "2024"\n\n'
+              '[lib]\n'
+              'name = "horizon_android"\n'
+              'crate-type = ["cdylib"]\n\n'
+              '[dependencies]\n'
+              'horizon-client = { path = "../horizon-client", default-features = false, features = ["system-allocator"] }\n'
+              'winit = { version = "0.30.13", features = ["android-native-activity"] }\n',
+              encoding='utf-8',
+          )
+          (wrap / 'src/lib.rs').write_text(
+              '#[unsafe(no_mangle)]\n'
+              'pub extern "C" fn android_main(app: winit::platform::android::activity::AndroidApp) {\n'
+              '    horizon_client::android::main(app);\n'
+              '}\n',
+              encoding='utf-8',
+          )
+          ws_p = up / 'Cargo.toml'
+          ws = ws_p.read_text(encoding='utf-8')
+          if 'horizon-android-cdylib' not in ws:
+              ws = ws.replace('members = [\n', 'members = [\n    "crates/horizon-android-cdylib",\n', 1)
+              ws_p.write_text(ws, encoding='utf-8')
           EOF
           set +e
           cargo build --manifest-path /tmp/hz-up/Cargo.toml \
-            -p horizon-client \
-            --target aarch64-linux-android \
-            --no-default-features \
-            --features "system-allocator android" \
-            --bin horizon_android 2>&1 | tee /tmp/cargo-build-bin.log | tail -n 80
-          echo "=== ANDROID BIN BUILD EXIT CODE: ${PIPESTATUS[0]} ==="
+            -p horizon-android-cdylib \
+            --target aarch64-linux-android 2>&1 | tee /tmp/cargo-cdylib.log | tail -n 60
+          CDYLIB_RC=${PIPESTATUS[0]}
+          echo "=== CDYLIB BUILD EXIT CODE: $CDYLIB_RC ==="
+          if [ "$CDYLIB_RC" -eq 0 ]; then
+            SO="/tmp/hz-target/aarch64-linux-android/debug/libhorizon_android.so"
+            ls -lh "$SO"
+            "$TOOLCHAIN/llvm-nm" -D --defined-only "$SO" | grep -E "android_main|Java_com_lukagejak" | head -n 40
+          fi
           set -e
