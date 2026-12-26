@@ -175,23 +175,17 @@ jobs:
               )
           aud_p.write_text(aud_txt, encoding='utf-8')
 
-          # 6b. Relax unsafe_code and insert #[cfg(target_os = "android")] pub mod android; AFTER //! and #![...] lines in lib.rs
+          # 6b. Relax unsafe_code and insert #[cfg(target_os = "android")] pub mod android; AFTER extern crate self in lib.rs
           lib_p = up / 'crates/horizon-client/src/lib.rs'
           if lib_p.is_file():
               lib_txt = lib_p.read_text(encoding='utf-8').replace('#![forbid(unsafe_code)]', '#![allow(unsafe_code)]')
-              lib_lines = lib_txt.splitlines(keepends=True)
-              if not any('mod android;' in l for l in lib_lines):
-                  idx = 0
-                  while idx < len(lib_lines) and (
-                      lib_lines[idx].startswith('//!')
-                      or lib_lines[idx].startswith('#![')
-                      or lib_lines[idx].strip() == ''
-                  ):
-                      idx += 1
-                  lib_lines.insert(idx, '#[cfg(target_os = "android")]\npub mod android;\n')
-                  lib_p.write_text(''.join(lib_lines), encoding='utf-8')
-              else:
-                  lib_p.write_text(lib_txt, encoding='utf-8')
+              if 'mod android;' not in lib_txt:
+                  anchor = 'extern crate self as horizon_client;\n'
+                  if anchor in lib_txt:
+                      lib_txt = lib_txt.replace(anchor, anchor + '#[cfg(target_os = "android")]\npub mod android;\n', 1)
+                  else:
+                      lib_txt += '\n#[cfg(target_os = "android")]\npub mod android;\n'
+              lib_p.write_text(lib_txt, encoding='utf-8')
 
           # 6c. Add game_ref(&self) -> &Game<'a> to GameApp trait and all impls (Game and Split)
           hook_p = up / 'crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs'
@@ -230,7 +224,7 @@ jobs:
               b_txt = b_txt.replace('writeln!(out, "mod ', 'writeln!(out, "pub(crate) mod ')
               build_p.write_text(b_txt, encoding='utf-8')
 
-          # 6e. Stub android_setup in entry.rs, replace crate::backend::VERSION, copy account/mojang/sources from MocLG launcher/src/
+          # 6e. Stub android_setup in entry.rs, replace crate::backend::VERSION, copy account/mojang/sources (+ subdirs) from MocLG launcher/src/
           am_p = up / 'crates/horizon-client/src/android/mod.rs'
           if am_p.is_file():
               am_txt = am_p.read_text(encoding='utf-8')
@@ -246,6 +240,12 @@ jobs:
                   if src.is_file():
                       shutil.copy2(src, up / f'crates/horizon-client/src/{mname}.rs')
                       copied_mods.append(mname)
+                  src_dir = and_root / f'launcher/src/{mname}'
+                  if src_dir.is_dir():
+                      dst_dir = up / f'crates/horizon-client/src/{mname}'
+                      if dst_dir.exists():
+                          shutil.rmtree(dst_dir)
+                      shutil.copytree(src_dir, dst_dir)
               print('Copied from launcher/src:', copied_mods)
               if copied_mods:
                   lib_t = lib_p.read_text(encoding='utf-8')
