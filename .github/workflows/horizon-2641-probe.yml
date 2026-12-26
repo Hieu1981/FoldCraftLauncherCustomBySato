@@ -214,20 +214,21 @@ jobs:
                   )
                   split_p.write_text(sp_txt, encoding='utf-8')
 
-          # 6d. Make generated game_modules.rs expose android as pub(crate)
-          build_p = up / 'crates/horizon-client/build.rs'
-          if build_p.is_file():
-              b_txt = build_p.read_text(encoding='utf-8')
-              # Force any emitted `mod android;` (or generic `mod {name};`) to `pub(crate) mod`
-              b_txt = b_txt.replace('mod {stem};', 'pub(crate) mod {stem};')
-              b_txt = b_txt.replace('mod {name};', 'pub(crate) mod {name};')
-              b_txt = b_txt.replace('mod {};', 'pub(crate) mod {};')
-              b_txt = _re.sub(r'(writeln!\([^;]*?)"(\s*)mod ', r'\1"\2pub(crate) mod ', b_txt)
-              b_txt = _re.sub(r'(push_str\(")(\s*)mod ', r'\1\2pub(crate) mod ', b_txt)
-              b_txt = _re.sub(r'(format!\(")(\s*)mod ', r'\1\2pub(crate) mod ', b_txt)
-              build_p.write_text(b_txt, encoding='utf-8')
+          # 6d. Re-export AndroidGame directly from crate::game (bypasses private generated game_modules::android)
+          game_rs = up / 'crates/horizon-client/src/game.rs'
+          if game_rs.is_file():
+              g_txt = game_rs.read_text(encoding='utf-8')
+              if 'pub(crate) use android::AndroidGame;' not in g_txt:
+                  g_txt += '\n#[cfg(target_os = "android")]\npub(crate) use self::android::AndroidGame;\n'
+                  game_rs.write_text(g_txt, encoding='utf-8')
+          shell_rs = up / 'crates/horizon-client/src/android/shell.rs'
+          if shell_rs.is_file():
+              s_txt = shell_rs.read_text(encoding='utf-8')
+              s_txt = s_txt.replace('crate::game::android::AndroidGame', 'crate::game::AndroidGame')
+              s_txt = s_txt.replace('crate::game::runtime::android::AndroidGame', 'crate::game::AndroidGame')
+              shell_rs.write_text(s_txt, encoding='utf-8')
 
-          # 6e. Stub android_setup in entry.rs, replace crate::backend::VERSION, stub FCL-unused account/mojang/sources in install.rs
+          # 6e. Stub android_setup, replace crate::backend::VERSION, complete zero-dep account/mojang/sources stubs
           am_p = up / 'crates/horizon-client/src/android/mod.rs'
           if am_p.is_file():
               am_txt = am_p.read_text(encoding='utf-8')
@@ -237,24 +238,39 @@ jobs:
           if inst_p.is_file():
               it = inst_p.read_text(encoding='utf-8')
               it = it.replace('crate::backend::VERSION', 'env!("CARGO_PKG_VERSION")')
+              # Drop owner field pattern from Launch match (unused in FCL)
+              it = it.replace('owner: Some((owner, _)),', '..')
+              it = it.replace('owner: Some((_owner, _)),', '..')
               inst_p.write_text(it, encoding='utf-8')
-          # Write minimal zero-dep stubs for account/mojang/sources so install.rs compiles without desktop launcher deps
           (up / 'crates/horizon-client/src/account.rs').write_text(
-              'pub struct Launch { pub access_token: String, pub uuid: String, pub username: String, pub xuid: String }\n'
-              'impl Launch { pub fn offline(name: &str) -> Self { Self { access_token: String::new(), uuid: String::new(), username: name.to_string(), xuid: String::new() } } }\n'
+              '#[derive(Clone, Debug, Default)]\n'
+              'pub struct Launch { pub access_token: String, pub uuid: String, pub username: String, pub xuid: String, pub owner: Option<(String, String)> }\n'
+              'impl Launch { pub fn offline(name: &str) -> Self { Self { username: name.to_string(), ..Default::default() } } }\n'
               'pub struct Account { pub name: String, pub uuid: String, pub access_token: String }\n'
-              'pub fn load_signed_in() -> Result<Option<Account>, String> { Ok(None) }\n',
+              'pub struct Accounts;\n'
+              'impl Accounts { pub fn load(_: &std::path::Path) -> Result<Self, String> { Ok(Self) } }\n'
+              'pub struct Endpoints;\n'
+              'impl Endpoints { pub fn live() -> Self { Self } }\n'
+              'pub fn load_signed_in() -> Result<Option<Account>, String> { Ok(None) }\n'
+              'pub fn client_id() -> &\'static str { "" }\n'
+              'pub fn store(_: &std::path::Path) -> std::path::PathBuf { std::path::PathBuf::new() }\n'
+              'pub fn launch(_: &std::path::Path, _: &str) -> Result<Launch, String> { Ok(Launch::offline("Player")) }\n'
+              'pub fn session_for_game(_: &std::path::Path, _: &str, _: &Endpoints) -> Result<Launch, String> { Ok(Launch::offline("Player")) }\n',
               encoding='utf-8',
           )
           (up / 'crates/horizon-client/src/mojang.rs').write_text(
-              'pub fn version_manifest_url() -> &\'static str { "" }\n',
+              'pub static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);\n'
+              'pub fn version_manifest_url() -> &\'static str { "" }\n'
+              'pub fn download(_: &std::path::Path, _: &str, _: &dyn Fn(String)) -> Result<std::path::PathBuf, String> { Err("managed by FCL".into()) }\n',
               encoding='utf-8',
           )
           (up / 'crates/horizon-client/src/sources.rs').write_text(
               '#[derive(Clone, Debug, Default)]\n'
               'pub struct Pins { pub version: String }\n'
+              'impl Pins { pub fn read(&self, _: &str) -> Option<&str> { None } }\n'
               'pub fn load_pins() -> Result<Pins, String> { Ok(Pins::default()) }\n'
-              'pub fn pins() -> Pins { Pins::default() }\n',
+              'pub fn pins() -> Pins { Pins::default() }\n'
+              'pub fn find(_: &str) -> Option<Pins> { None }\n',
               encoding='utf-8',
           )
           lib_t = lib_p.read_text(encoding='utf-8')
@@ -263,25 +279,24 @@ jobs:
               lib_t = lib_t.replace('#[cfg(target_os = "android")]\npub mod android;\n', '#[cfg(target_os = "android")]\npub mod android;\n' + decl, 1)
               lib_p.write_text(lib_t, encoding='utf-8')
 
-          # 6f. Find exact generator of game_modules.rs & callers of install::*
-          print('=== Files mentioning game_modules ===')
-          for p in (up / 'crates').rglob('*.rs'):
-              t = p.read_text(encoding='utf-8', errors='ignore')
-              if 'game_modules' in t:
-                  for i, l in enumerate(t.splitlines(), 1):
-                      if 'mod ' in l or 'game_modules' in l:
-                          print(f'  {p.relative_to(up)}:{i}: {l}')
-          print('=== install:: references in android/*.rs ===')
-          for p in (up / 'crates/horizon-client/src/android').rglob('*.rs'):
-              if p.name == 'install.rs':
-                  continue
-              t = p.read_text(encoding='utf-8', errors='ignore')
-              for i, l in enumerate(t.splitlines(), 1):
-                  if 'install::' in l or 'install;' in l:
-                      print(f'  {p.relative_to(up)}:{i}: {l}')
-          print('=== runtime/android.rs lines 305-320 ===')
-          for i, l in enumerate(dst_game_and.read_text(encoding='utf-8').splitlines()[304:320], 305):
-              print(f'  {i}: {l}')
+          # 6f. Add loading_app shim in resource_loader.rs using 26.4.1 loading_screen::App
+          rl_p = up / 'crates/horizon-client/src/game/runtime/resource_loader.rs'
+          if rl_p.is_file():
+              rl_txt = rl_p.read_text(encoding='utf-8')
+              if 'fn loading_app(' not in rl_txt:
+                  rl_txt += (
+                      '\n#[cfg(target_os = "android")]\n'
+                      'pub(super) fn loading_app(\n'
+                      '    _options: horizon_client::options::Options,\n'
+                      '    _settings: Settings,\n'
+                      '    _vanilla_root: std::path::PathBuf,\n'
+                      '    _world: Option<String>,\n'
+                      '    _started: std::time::Instant,\n'
+                      ') -> Result<super::loading_screen::App> {\n'
+                      '    Err(anyhow::anyhow!("loading_app shim placeholder"))\n'
+                      '}\n'
+                  )
+                  rl_p.write_text(rl_txt, encoding='utf-8')
 
           # 7. Update runtime/android.rs refs
           ga_txt = dst_game_and.read_text(encoding='utf-8')
