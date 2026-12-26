@@ -167,7 +167,13 @@ jobs:
                   '\npub type AndroidAudioWriter = Box<dyn Fn(&[u8]) + Send + Sync>;\n'
                   'pub fn set_android_audio_writer(_w: AndroidAudioWriter) {}\n'
               )
-              aud_p.write_text(aud_txt, encoding='utf-8')
+          if 'fn set_output(' not in aud_txt:
+              aud_txt += (
+                  '\nimpl Audio {\n'
+                  '    pub fn set_output(&mut self, _target: Option<&str>) {}\n'
+                  '}\n'
+              )
+          aud_p.write_text(aud_txt, encoding='utf-8')
 
           # 6b. Insert #[cfg(target_os = "android")] pub mod android; AFTER //! doc comments in crates/horizon-client/src/lib.rs
           lib_p = up / 'crates/horizon-client/src/lib.rs'
@@ -211,9 +217,9 @@ jobs:
           sh_p = up / 'crates/horizon-client/src/android/shell.rs'
           if sh_p.is_file():
               sh_txt = sh_p.read_text(encoding='utf-8')
-              sh_txt = sh_txt.replace('use crate::game::android::AndroidGame;', 'use crate::game::runtime::android::AndroidGame;')
+              sh_txt = sh_txt.replace('crate::game::android::AndroidGame', 'crate::game::runtime::android::AndroidGame')
               sh_p.write_text(sh_txt, encoding='utf-8')
-          # Also check game/runtime.rs or build.rs visibility for android module
+          # Also make generated game_modules.rs expose android as pub(crate)
           build_p = up / 'crates/horizon-client/build.rs'
           if build_p.is_file():
               b_txt = build_p.read_text(encoding='utf-8')
@@ -231,27 +237,43 @@ jobs:
           if inst_p.is_file():
               it = inst_p.read_text(encoding='utf-8')
               it = it.replace('crate::backend::VERSION', 'env!("CARGO_PKG_VERSION")')
-              it = it.replace('use crate::{account, mojang, sources};', '// FCL manages auth/assets externally')
+              # Copy account/mojang/sources from MocLG if available (avoid E0433 in install.rs)
+              copied_mods = []
+              for mname in ('account', 'mojang', 'sources'):
+                  for cand in [and_root / f'crates/horizon-client/src/{mname}.rs', and_root / f'crates/horizon-client/src/{mname}']:
+                      if cand.exists():
+                          dst = up / f'crates/horizon-client/src/{cand.name}'
+                          if cand.is_dir():
+                              if dst.exists():
+                                  shutil.rmtree(dst)
+                              shutil.copytree(cand, dst)
+                          else:
+                              shutil.copy2(cand, dst)
+                          copied_mods.append(mname)
+                          break
+              print('Copied launcher compat modules:', copied_mods)
+              if copied_mods:
+                  lib_t = lib_p.read_text(encoding='utf-8')
+                  decl = ''.join(f'#[cfg(target_os = "android")]\npub(crate) mod {m};\n' for m in copied_mods if f'mod {m};' not in lib_t)
+                  if decl:
+                      lib_t = lib_t.replace('#[cfg(target_os = "android")]\npub mod android;\n', '#[cfg(target_os = "android")]\npub mod android;\n' + decl, 1)
+                      lib_p.write_text(lib_t, encoding='utf-8')
               inst_p.write_text(it, encoding='utf-8')
-
-          # 6f. Check where resource_loader is in 26.4.1
-          rl_hits = list((up / 'crates/horizon-client/src').rglob('resource_loader.rs'))
-          print('resource_loader.rs locations:', [str(p.relative_to(up)) for p in rl_hits])
 
           # 7. Update runtime/android.rs refs
           ga_txt = dst_game_and.read_text(encoding='utf-8')
           ga_txt = ga_txt.replace('split.host', 'split.game()')
+          ga_txt = ga_txt.replace('App::Ready(split) => Some(&mut split.game()),', 'App::Ready(split) => Some(split.game()),')
+          ga_txt = ga_txt.replace('App::Ready(split) => split.game().window.as_ref(),', 'App::Ready(split) => split.game_ref().window.as_ref(),')
           ga_txt = ga_txt.replace('App::Ready(split) => split.game().settings.gui_scale_inputs()', 'App::Ready(split) => split.game_ref().settings.gui_scale_inputs()')
+          ga_txt = _re.sub(r'(\s*)\.host\b', r'\1.game_ref()', ga_txt)
           ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT.store(', 'let _ = (')
           ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT', '240u32')
-          ga_txt = ga_txt.replace('super::resource_loader::loading_app', 'crate::game::resource_loader::loading_app')
-          ga_txt = ga_txt.replace('super::super::resource_loader::loading_app', 'crate::game::resource_loader::loading_app')
+          ga_txt = ga_txt.replace('super::super::resource_loader::loading_app', 'super::resource_loader::loading_app')
+          ga_txt = ga_txt.replace('crate::game::resource_loader::loading_app', 'super::resource_loader::loading_app')
           ga_txt = ga_txt.replace('game.audio.set_output(true);', 'game.audio.set_output(None);')
           ga_txt = ga_txt.replace('game.audio.set_output(false);', 'game.audio.set_output(None);')
           ga_txt = ga_txt.replace('split.game().error.take()', 'split.game().error.take().map(|e| e.into())')
-          print('=== runtime/android.rs lines 355-370 ===')
-          for i, l in enumerate(ga_txt.splitlines()[354:370], 355):
-              print(f'  {i}: {l}')
           dst_game_and.write_text(ga_txt, encoding='utf-8')
 
           # 8. Apply compatible patch_horizon.py hooks
