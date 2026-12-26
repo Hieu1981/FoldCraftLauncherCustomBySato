@@ -263,12 +263,22 @@ jobs:
               lib_t = lib_t.replace('#[cfg(target_os = "android")]\npub mod android;\n', '#[cfg(target_os = "android")]\npub mod android;\n' + decl, 1)
               lib_p.write_text(lib_t, encoding='utf-8')
 
-          # 6f. Print resource_loader::loading_app usage in runtime/android.rs so we match exact 26.4.1 loading_screen API
-          print('=== build.rs lines emitting game_modules ===')
-          if build_p.is_file():
-              for i, l in enumerate(build_p.read_text(encoding='utf-8').splitlines(), 1):
-                  if 'mod ' in l or 'pub(crate)' in l:
-                      print(f'  {i}: {l}')
+          # 6f. Find exact generator of game_modules.rs & callers of install::*
+          print('=== Files mentioning game_modules ===')
+          for p in (up / 'crates').rglob('*.rs'):
+              t = p.read_text(encoding='utf-8', errors='ignore')
+              if 'game_modules' in t:
+                  for i, l in enumerate(t.splitlines(), 1):
+                      if 'mod ' in l or 'game_modules' in l:
+                          print(f'  {p.relative_to(up)}:{i}: {l}')
+          print('=== install:: references in android/*.rs ===')
+          for p in (up / 'crates/horizon-client/src/android').rglob('*.rs'):
+              if p.name == 'install.rs':
+                  continue
+              t = p.read_text(encoding='utf-8', errors='ignore')
+              for i, l in enumerate(t.splitlines(), 1):
+                  if 'install::' in l or 'install;' in l:
+                      print(f'  {p.relative_to(up)}:{i}: {l}')
           print('=== runtime/android.rs lines 305-320 ===')
           for i, l in enumerate(dst_game_and.read_text(encoding='utf-8').splitlines()[304:320], 305):
               print(f'  {i}: {l}')
