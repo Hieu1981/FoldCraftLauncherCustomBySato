@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "engines": [
+    {
+      "mcVersion": "26.3",
+      "engineVersion": "26.3-builtin",
+      "packageName": "builtin",
+      "apkUrl": "",
+      "sizeMb": 0,
+      "sha256": ""
+    },
+    {
+      "mcVersion": "26.4.1",
+      "engineVersion": "26.4.1-alpha.1",
+      "packageName": "com.tungsten.fcl.horizon.v26_4_1",
+      "apkUrl": "https://github.com/Hieu1981/FoldCraftLauncherCustomBySato/releases/download/horizon-engine-26.4.1/horizon-engine-26.4.1-arm64-v8a.apk",
+      "sizeMb": 48,
+      "sha256": ""
+    }
+  ]
+}

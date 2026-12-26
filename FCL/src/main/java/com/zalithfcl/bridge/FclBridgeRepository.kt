@@ -2047,14 +2047,30 @@ class FclBridgeRepository(private val context: Context) {
         return text.takeIf { hasNewCrash }
     }
 
-    fun isHorizonSupportedVersion(versionId: String?): Boolean {
-        if (versionId.isNullOrBlank()) return false
+    fun getHorizonGameVersion(versionId: String?): String {
+        if (versionId.isNullOrBlank()) return "26.3"
         return runCatching {
             val repo = currentProfile().repository
             val v = repo.getVersion(versionId)
             val gameVer = if (v != null) repo.getGameVersion(v).orElse("") else ""
-            gameVer == "26.3" || gameVer.startsWith("26.3.") || versionId == "26.3" || versionId.startsWith("26.3")
-        }.getOrDefault(versionId == "26.3" || versionId.startsWith("26.3"))
+            if (gameVer.isNotBlank()) gameVer else versionId
+        }.getOrDefault(versionId)
+    }
+
+    fun isHorizonSupportedVersion(versionId: String?): Boolean {
+        if (versionId.isNullOrBlank()) return false
+        val gameVer = getHorizonGameVersion(versionId)
+        return com.zalithfcl.horizon.HorizonEngineManager.isSupported(context, gameVer) ||
+            com.zalithfcl.horizon.HorizonEngineManager.isSupported(context, versionId)
+    }
+
+    fun getMissingHorizonPlugin(versionId: String?): com.zalithfcl.horizon.HorizonEngineEntry? {
+        if (versionId.isNullOrBlank()) return null
+        val gameVer = getHorizonGameVersion(versionId)
+        val entry = com.zalithfcl.horizon.HorizonEngineManager.findEntryForVersion(context, gameVer)
+            ?: com.zalithfcl.horizon.HorizonEngineManager.findEntryForVersion(context, versionId)
+            ?: return null
+        return if (com.zalithfcl.horizon.HorizonEngineManager.isPluginInstalled(context, entry)) null else entry
     }
 
     fun getHorizonGraphicsBackend(): String {

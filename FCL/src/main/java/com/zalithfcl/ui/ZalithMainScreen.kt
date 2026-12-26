@@ -1,5 +1,8 @@
 package com.zalithfcl.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
@@ -146,6 +149,15 @@ fun ZalithMainScreen(
     }
 
     val uiPrefs by repository.uiPrefs.collectAsStateWithLifecycle()
+    val horizonEngines by com.zalithfcl.horizon.HorizonEngineManager.entries.collectAsStateWithLifecycle()
+    var missingHorizonPlugin by remember { mutableStateOf<com.zalithfcl.horizon.HorizonEngineEntry?>(null) }
+    var horizonPluginDownloading by remember { mutableStateOf(false) }
+    var horizonPluginProgress by remember { mutableStateOf(0f) }
+    var horizonPluginError by remember { mutableStateOf<String?>(null) }
+    val horizonPluginScope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        com.zalithfcl.horizon.HorizonEngineManager.refreshRegistry(context)
+    }
     val profiles by repository.profiles.collectAsStateWithLifecycle()
     val versions by repository.versions.collectAsStateWithLifecycle()
     val accounts by repository.accounts.collectAsStateWithLifecycle()
@@ -403,15 +415,27 @@ fun ZalithMainScreen(
                             isRendererConfigurable = { repository.hasRendererConfig(it) },
                             onConfigureRenderer = { repository.openRendererConfigDialog(context, it) },
                             onOpenRendererAdvanced = { repository.openRendererAdvancedDialog(context) },
-                            isHorizonSupported = remember(selectedVersion, versions) {
+                            isHorizonSupported = remember(selectedVersion, versions, horizonEngines) {
                                 repository.isHorizonSupportedVersion(selectedVersion)
+                            },
+                            horizonGameVersion = remember(selectedVersion, versions) {
+                                repository.getHorizonGameVersion(selectedVersion)
                             },
                             horizonBackend = horizonBackend,
                             onSetHorizonBackend = { b ->
                                 repository.setHorizonGraphicsBackend(b)
                                 horizonBackend = repository.getHorizonGraphicsBackend()
                             },
-                            onLaunchHorizon = { repository.launchHorizon(context, horizonBackend, selectedVersion) }
+                            onLaunchHorizon = {
+                                val missing = repository.getMissingHorizonPlugin(selectedVersion)
+                                if (missing != null) {
+                                    horizonPluginError = null
+                                    horizonPluginProgress = 0f
+                                    missingHorizonPlugin = missing
+                                } else {
+                                    repository.launchHorizon(context, horizonBackend, selectedVersion)
+                                }
+                            }
                             )
                         }
 
@@ -713,6 +737,91 @@ fun ZalithMainScreen(
                             }
                         }
                     ) { Text(tr("Cập nhật", "Update")) }
+                }
+            )
+        }
+        val pluginPrompt = missingHorizonPlugin
+        if (pluginPrompt != null) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {
+                    if (!horizonPluginDownloading) {
+                        missingHorizonPlugin = null
+                        horizonPluginError = null
+                    }
+                },
+                title = {
+                    Text(
+                        tr(
+                            "Cần cài đặt Plugin Horizon Rust",
+                            "Horizon Rust Plugin Required"
+                        ),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val sizeText = if (pluginPrompt.sizeMb > 0) " (~${pluginPrompt.sizeMb} MB)" else ""
+                        Text(
+                            tr(
+                                "Phiên bản Minecraft ${pluginPrompt.mcVersion} cần cài đặt Plugin Horizon Engine${sizeText} để khởi chạy. Bạn có muốn tải xuống và cài đặt ngay không?",
+                                "Minecraft ${pluginPrompt.mcVersion} requires the Horizon Engine Plugin${sizeText} to launch. Would you like to download and install it now?"
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (horizonPluginDownloading) {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { horizonPluginProgress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                tr(
+                                    "Đang tải xuống... ${(horizonPluginProgress * 100).toInt()}%",
+                                    "Downloading... ${(horizonPluginProgress * 100).toInt()}%"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (!horizonPluginError.isNullOrBlank()) {
+                            Text(
+                                tr("Lỗi: $horizonPluginError", "Error: $horizonPluginError"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        enabled = !horizonPluginDownloading,
+                        onClick = {
+                            missingHorizonPlugin = null
+                            horizonPluginError = null
+                        }
+                    ) { Text(tr("Hủy", "Cancel")) }
+                },
+                confirmButton = {
+                    androidx.compose.material3.Button(
+                        enabled = !horizonPluginDownloading,
+                        onClick = {
+                            horizonPluginDownloading = true
+                            horizonPluginError = null
+                            horizonPluginProgress = 0f
+                            horizonPluginScope.launch {
+                                val res = com.zalithfcl.horizon.HorizonEngineManager.downloadAndInstallPlugin(
+                                    context = context,
+                                    entry = pluginPrompt,
+                                    onProgress = { p -> horizonPluginProgress = p }
+                                )
+                                horizonPluginDownloading = false
+                                res.onSuccess {
+                                    missingHorizonPlugin = null
+                                }.onFailure { err ->
+                                    horizonPluginError = err.message ?: err.javaClass.simpleName
+                                }
+                            }
+                        }
+                    ) { Text(tr("Xác nhận tải xuống", "Download & Install")) }
                 }
             )
         }

@@ -122,6 +122,7 @@ fun HomeScreen(
     onConfigureRenderer: (Renderer) -> Unit = {},
     onOpenRendererAdvanced: () -> Unit = {},
     isHorizonSupported: Boolean = false,
+    horizonGameVersion: String = "26.3",
     horizonBackend: String = "vulkan",
     onSetHorizonBackend: (String) -> Unit = {},
     onLaunchHorizon: () -> Unit = {}
@@ -145,6 +146,7 @@ fun HomeScreen(
             onOpenControllerEditor = onOpenControllerEditor,
             onOpenSettings = onOpenSettings,
             isHorizonSupported = isHorizonSupported,
+            horizonGameVersion = horizonGameVersion,
             horizonBackend = horizonBackend,
             onSetHorizonBackend = onSetHorizonBackend,
             onLaunchHorizon = onLaunchHorizon
@@ -510,6 +512,7 @@ private fun HomeGridContent(
     onOpenControllerEditor: () -> Unit,
     onOpenSettings: () -> Unit,
     isHorizonSupported: Boolean = false,
+    horizonGameVersion: String = "26.3",
     horizonBackend: String = "vulkan",
     onSetHorizonBackend: (String) -> Unit = {},
     onLaunchHorizon: () -> Unit = {}
@@ -731,7 +734,7 @@ private fun HomeGridContent(
         ) {
             QuickTile(tr("Tải Game / Mod", "Download"), "FCL & Modrinth", Icons.Rounded.Download, onOpenDownload, Modifier.weight(1f).fillMaxHeight())
             if (isHorizonSupported) {
-                QuickTile("Horizon Rust", "MC 26.3 Native", Icons.Rounded.Bolt, onLaunchHorizon, Modifier.weight(1f).fillMaxHeight())
+                QuickTile("Horizon Rust", "MC $horizonGameVersion Native", Icons.Rounded.Bolt, onLaunchHorizon, Modifier.weight(1f).fillMaxHeight())
             }
             QuickTile(tr("Chơi chung", "Multiplayer"), "Terracotta", Icons.Rounded.Groups, onOpenMultiplayer, Modifier.weight(1f).fillMaxHeight())
             QuickTile(tr("Nút bấm ảo", "Controls"), "Layout FCL", Icons.Rounded.Gamepad, onOpenControllerEditor, Modifier.weight(1f).fillMaxHeight())

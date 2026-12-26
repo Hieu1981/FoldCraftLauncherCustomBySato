@@ -948,7 +948,7 @@ private fun VersionSettingsView(
                         if (activeTab == "horizon") {
                         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Horizon Rust (MC 26.3 Native)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text("Horizon Rust (MC ${repository.getHorizonGameVersion(versionId)} Native)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Text(
                                     tr("Đồng bộ trực tiếp saves, resourcepacks, shaderpacks và screenshots với thư mục phiên bản gốc: ${runDir?.absolutePath.orEmpty()}", "Syncs saves, resourcepacks, shaderpacks and screenshots directly with: ${runDir?.absolutePath.orEmpty()}"),
                                     style = MaterialTheme.typography.bodySmall,
