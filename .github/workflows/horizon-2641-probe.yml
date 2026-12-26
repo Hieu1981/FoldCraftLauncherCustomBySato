@@ -77,21 +77,49 @@ jobs:
               cl_txt = cl_txt.replace('pub mod advancements;\n', 'pub mod controls;\npub mod advancements;\n', 1)
           cl.write_text(cl_txt, encoding='utf-8')
 
-          # Also copy Android deps from MocLG horizon-client/Cargo.toml
+          # Also merge Android deps from MocLG horizon-client/Cargo.toml (even if section already exists)
           moc_cargo = (and_root / 'crates/horizon-client/Cargo.toml').read_text(encoding='utf-8')
           up_cargo_p = up / 'crates/horizon-client/Cargo.toml'
           up_cargo = up_cargo_p.read_text(encoding='utf-8')
-          print('=== MocLG horizon-client/Cargo.toml android lines ===')
-          for i, line in enumerate(moc_cargo.splitlines(), 1):
-              if 'android' in line.lower() or 'jni' in line.lower() or 'ndk' in line.lower():
-                  print(f'  {i}: {line}')
           marker = '[target.\'cfg(target_os = "android")\'.dependencies]'
-          if marker in moc_cargo and marker not in up_cargo:
-              block = moc_cargo[moc_cargo.index(marker):].split('\n[', 1)[0].strip()
-              up_cargo += '\n\n' + block + '\n'
+          if marker in moc_cargo:
+              moc_block = moc_cargo[moc_cargo.index(marker) + len(marker):].split('\n[', 1)[0]
+              needed = []
+              for ln in moc_block.splitlines():
+                  s = ln.strip()
+                  if not s or s.startswith('#'):
+                      continue
+                  key = s.split('=', 1)[0].strip()
+                  if key in ('jni', 'ndk-context', 'libc', 'winit', 'horizon-prepare'):
+                      if key == 'horizon-prepare' and not (up / 'crates/horizon-prepare').exists():
+                          # Copy horizon-prepare crate if absent in 26.4.1
+                          if (and_root / 'crates/horizon-prepare').is_dir():
+                              shutil.copytree(and_root / 'crates/horizon-prepare', up / 'crates/horizon-prepare')
+                              ws_p = up / 'Cargo.toml'
+                              ws_t = ws_p.read_text(encoding='utf-8')
+                              if 'horizon-prepare' not in ws_t:
+                                  ws_t = ws_t.replace('members = [\n', 'members = [\n    "crates/horizon-prepare",\n', 1)
+                                  ws_p.write_text(ws_t, encoding='utf-8')
+                      needed.append(ln)
+              print('=== Merging Android deps into horizon-client/Cargo.toml ===')
+              if marker in up_cargo:
+                  idx = up_cargo.index(marker) + len(marker)
+                  after = up_cargo[idx:]
+                  end = after.find('\n[')
+                  existing_sec = after if end == -1 else after[:end]
+                  to_add = [ln for ln in needed if ln.strip().split('=', 1)[0].strip() + ' =' not in existing_sec]
+                  if to_add:
+                      print('  Adding:', to_add)
+                      up_cargo = up_cargo[:idx] + '\n' + '\n'.join(to_add) + after
+              else:
+                  print('  Creating section with:', needed)
+                  up_cargo += '\n\n' + marker + '\n' + '\n'.join(needed) + '\n'
+              if 'libc =' not in up_cargo:
+                  idx = up_cargo.index(marker) + len(marker)
+                  up_cargo = up_cargo[:idx] + '\nlibc = "0.2"' + up_cargo[idx:]
               up_cargo_p.write_text(up_cargo, encoding='utf-8')
 
-          # 4. Also check android_deps in horizon-client-input/Cargo.toml
+          # 4. Also merge android_deps in horizon-client-input/Cargo.toml
           moc_in = (and_root / 'crates/horizon-client-input/Cargo.toml').read_text(encoding='utf-8')
           up_in_p = up / 'crates/horizon-client-input/Cargo.toml'
           up_in = up_in_p.read_text(encoding='utf-8')
@@ -128,10 +156,8 @@ jobs:
                       sig = _re.sub(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\s*:', r'_\1:', m.group(1))
                       sig = sig.replace('_self:', 'self:')
                       sigs.append(f'    {sig} {{}}')
-              print('Copied signatures:\n' + '\n'.join(sigs))
               ut_txt += '\nimpl<\'a> Ui<\'a> {\n' + '\n'.join(sigs) + '\n}\n'
           ut.write_text(ut_txt, encoding='utf-8')
-          print('Patched ui_theme.rs Control?', 'Control,' in ut_txt, 'rounded_px?', 'fn rounded_px(' in ut_txt)
 
           # 6. Minimal AudioTrack writer hook + Audio::set_output shim in 26.4.1 audio.rs
           aud_p = up / 'crates/horizon-client-render/src/audio.rs'
@@ -140,9 +166,6 @@ jobs:
               aud_txt += (
                   '\npub type AndroidAudioWriter = Box<dyn Fn(&[u8]) + Send + Sync>;\n'
                   'pub fn set_android_audio_writer(_w: AndroidAudioWriter) {}\n'
-                  'impl Audio {\n'
-                  '    pub fn set_output(&mut self, _target: Option<&str>) {}\n'
-                  '}\n'
               )
               aud_p.write_text(aud_txt, encoding='utf-8')
 
@@ -156,17 +179,8 @@ jobs:
                       idx += 1
                   lib_lines.insert(idx, '#[cfg(target_os = "android")]\npub mod android;\n')
                   lib_p.write_text(''.join(lib_lines), encoding='utf-8')
-          print('=== MocLG lib.rs lines 1-25 ===')
-          print('\n'.join((and_root / 'crates/horizon-client/src/lib.rs').read_text(encoding='utf-8').splitlines()[:25]))
 
-          # 6c. Add game_ref(&self) -> &Game<'a> to GameApp trait and all impls
-          print('=== All impl GameApp in 26.4.1 ===')
-          for p in (up / 'crates/horizon-client/src').rglob('*.rs'):
-              t = p.read_text(encoding='utf-8', errors='ignore')
-              if 'GameApp<' in t and 'impl' in t:
-                  for i, l in enumerate(t.splitlines(), 1):
-                      if 'GameApp' in l:
-                          print(f'  {p.relative_to(up)}:{i}: {l}')
+          # 6c. Add game_ref(&self) -> &Game<'a> to GameApp trait and all impls (Game and Split)
           hook_p = up / 'crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs'
           if hook_p.is_file():
               hook_txt = hook_p.read_text(encoding='utf-8')
@@ -182,17 +196,47 @@ jobs:
                       1,
                   )
                   hook_p.write_text(hook_txt, encoding='utf-8')
+          split_p = up / 'crates/horizon-client/src/game/runtime/split/mod.rs'
+          if split_p.is_file():
+              sp_txt = split_p.read_text(encoding='utf-8')
+              if 'fn game_ref(' not in sp_txt:
+                  sp_txt = sp_txt.replace(
+                      '    fn game(&mut self) -> &mut Game<\'a> {\n        &mut self.host\n    }\n',
+                      '    fn game(&mut self) -> &mut Game<\'a> {\n        &mut self.host\n    }\n    fn game_ref(&self) -> &Game<\'a> {\n        &self.host\n    }\n',
+                      1,
+                  )
+                  split_p.write_text(sp_txt, encoding='utf-8')
 
-          # 6d. Ensure libc is present in horizon-client Android deps
-          up_cargo_p = up / 'crates/horizon-client/Cargo.toml'
-          up_cargo_txt = up_cargo_p.read_text(encoding='utf-8')
-          if 'libc =' not in up_cargo_txt and '[target.\'cfg(target_os = "android")\'.dependencies]' in up_cargo_txt:
-              up_cargo_txt = up_cargo_txt.replace(
-                  '[target.\'cfg(target_os = "android")\'.dependencies]\n',
-                  '[target.\'cfg(target_os = "android")\'.dependencies]\nlibc = "0.2"\n',
-                  1,
-              )
-              up_cargo_p.write_text(up_cargo_txt, encoding='utf-8')
+          # 6d. Make game/runtime/android.rs accessible from android/shell.rs
+          sh_p = up / 'crates/horizon-client/src/android/shell.rs'
+          if sh_p.is_file():
+              sh_txt = sh_p.read_text(encoding='utf-8')
+              sh_txt = sh_txt.replace('use crate::game::android::AndroidGame;', 'use crate::game::runtime::android::AndroidGame;')
+              sh_p.write_text(sh_txt, encoding='utf-8')
+          # Also check game/runtime.rs or build.rs visibility for android module
+          build_p = up / 'crates/horizon-client/build.rs'
+          if build_p.is_file():
+              b_txt = build_p.read_text(encoding='utf-8')
+              b_txt = b_txt.replace('writeln!(out, "mod {stem};")', 'writeln!(out, "pub(crate) mod {stem};")')
+              b_txt = b_txt.replace('mod {name};', 'pub(crate) mod {name};')
+              build_p.write_text(b_txt, encoding='utf-8')
+
+          # 6e. Stub android_setup in entry.rs, replace crate::backend::VERSION, stub unused account/mojang/sources in android/install.rs
+          am_p = up / 'crates/horizon-client/src/android/mod.rs'
+          if am_p.is_file():
+              am_txt = am_p.read_text(encoding='utf-8')
+              am_txt = am_txt.replace('crate::entry::android_setup();', '// android_setup handled by FCL')
+              am_p.write_text(am_txt, encoding='utf-8')
+          inst_p = up / 'crates/horizon-client/src/android/install.rs'
+          if inst_p.is_file():
+              it = inst_p.read_text(encoding='utf-8')
+              it = it.replace('crate::backend::VERSION', 'env!("CARGO_PKG_VERSION")')
+              it = it.replace('use crate::{account, mojang, sources};', '// FCL manages auth/assets externally')
+              inst_p.write_text(it, encoding='utf-8')
+
+          # 6f. Check where resource_loader is in 26.4.1
+          rl_hits = list((up / 'crates/horizon-client/src').rglob('resource_loader.rs'))
+          print('resource_loader.rs locations:', [str(p.relative_to(up)) for p in rl_hits])
 
           # 7. Update runtime/android.rs refs
           ga_txt = dst_game_and.read_text(encoding='utf-8')
@@ -200,7 +244,14 @@ jobs:
           ga_txt = ga_txt.replace('App::Ready(split) => split.game().settings.gui_scale_inputs()', 'App::Ready(split) => split.game_ref().settings.gui_scale_inputs()')
           ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT.store(', 'let _ = (')
           ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT', '240u32')
-          ga_txt = ga_txt.replace('super::resource_loader::loading_app', 'super::super::resource_loader::loading_app')
+          ga_txt = ga_txt.replace('super::resource_loader::loading_app', 'crate::game::resource_loader::loading_app')
+          ga_txt = ga_txt.replace('super::super::resource_loader::loading_app', 'crate::game::resource_loader::loading_app')
+          ga_txt = ga_txt.replace('game.audio.set_output(true);', 'game.audio.set_output(None);')
+          ga_txt = ga_txt.replace('game.audio.set_output(false);', 'game.audio.set_output(None);')
+          ga_txt = ga_txt.replace('split.game().error.take()', 'split.game().error.take().map(|e| e.into())')
+          print('=== runtime/android.rs lines 355-370 ===')
+          for i, l in enumerate(ga_txt.splitlines()[354:370], 355):
+              print(f'  {i}: {l}')
           dst_game_and.write_text(ga_txt, encoding='utf-8')
 
           # 8. Apply compatible patch_horizon.py hooks
