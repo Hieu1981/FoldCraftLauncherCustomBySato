@@ -239,7 +239,7 @@ jobs:
               '        let cache = app.external_data_path().unwrap_or_else(|| root.join("cache"));\n'
               '        Self { data: root.clone(), cache, home: root.clone(), game: root.join("game"), prepared_dir: root.join("prepared"), root }\n'
               '    }\n'
-              '    pub fn prepared(&self) -> PathBuf { self.prepared_dir.clone() }\n'
+              '    pub fn prepared(&self) -> bool { self.prepared_dir.exists() }\n'
               '}\n'
               '#[derive(Clone, Copy, Debug)]\n'
               'pub enum Task { Install, Unpack }\n'
