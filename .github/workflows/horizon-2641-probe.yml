@@ -114,18 +114,22 @@ jobs:
               ut_txt += '\npub fn set_system_fonts(_interface: Option<Vec<u8>>, _fallbacks: Vec<Vec<u8>>) {}\n'
           ut.write_text(ut_txt, encoding='utf-8')
 
-          # 5b. Safely insert Face::Control & append rounded_px / border_px on impl<'a> Ui<'a>
+          # 5b. Safely insert Face::Control & copy exact rounded_px / border_px signatures from MocLG ui_theme.rs
           import re as _re
           ut_txt = ut.read_text(encoding='utf-8')
+          moc_ut = (and_root / 'crates/horizon-client/src/ui_theme.rs').read_text(encoding='utf-8')
           if 'Control,' not in ut_txt:
               ut_txt = _re.sub(r'(enum Face\s*\{)', r'\1\n    Control,', ut_txt, count=1)
           if 'fn rounded_px(' not in ut_txt:
-              ut_txt += (
-                  '\nimpl<\'a> Ui<\'a> {\n'
-                  '    pub fn rounded_px(&mut self, _rect: Rect, _radius: f32, _color: u32) {}\n'
-                  '    pub fn border_px(&mut self, _rect: Rect, _radius: f32, _color: u32, _width: f32, _a: u32, _b: f32, _c: f32) {}\n'
-                  '}\n'
-              )
+              sigs = []
+              for fn_name in ['rounded_px', 'border_px']:
+                  m = _re.search(rf'(pub(?:\([^)]*\))?\s+fn\s+{fn_name}\s*\([^)]*\))\s*\{{', moc_ut, _re.S)
+                  if m:
+                      sig = _re.sub(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\s*:', r'_\1:', m.group(1))
+                      sig = sig.replace('_self:', 'self:')
+                      sigs.append(f'    {sig} {{}}')
+              print('Copied signatures:\n' + '\n'.join(sigs))
+              ut_txt += '\nimpl<\'a> Ui<\'a> {\n' + '\n'.join(sigs) + '\n}\n'
           ut.write_text(ut_txt, encoding='utf-8')
           print('Patched ui_theme.rs Control?', 'Control,' in ut_txt, 'rounded_px?', 'fn rounded_px(' in ut_txt)
 
