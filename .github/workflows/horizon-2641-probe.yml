@@ -8,7 +8,7 @@ on:
 
 jobs:
   probe:
-    name: Probe Horizon 26.4.1 Android Port
+    name: Locate 26.4.1 Android Port Hooks
     runs-on: ubuntu-latest
     steps:
       - name: Checkout FCL (horizon-26.4.1)
@@ -21,62 +21,31 @@ jobs:
           echo "Upstream HEAD: $(git -C /tmp/hz-up rev-parse --short HEAD) ($(git -C /tmp/hz-up log -1 --format=%cs))"
           echo "MocLG HEAD:    $(git -C /tmp/hz-and rev-parse --short HEAD) ($(git -C /tmp/hz-and log -1 --format=%cs))"
 
-      - name: Inspect Android delta and patch anchors for 26.4.1
+      - name: Find session.lock, audio open_output, and Android glue diffs
         run: |
-          python3 - << 'EOF'
-          import pathlib, shutil, importlib.util
+          echo "=== 1. Locate session.lock / already open ==="
+          grep -rn "already open in another instance\|try_lock(&file)\|session\.lock" /tmp/hz-up/crates/ | head -n 30
 
-          up = pathlib.Path('/tmp/hz-up')
-          and_root = pathlib.Path('/tmp/hz-and')
+          echo ""
+          echo "=== 2. audio.rs open_output (26.4.1) ==="
+          nl -ba /tmp/hz-up/crates/horizon-client-render/src/audio.rs | sed -n '2940,3010p'
 
-          # Copy all Android-only files including game/android.rs
-          for rel in [
-              'android',
-              'crates/horizon-client/src/android',
-              'crates/horizon-client/src/android_main.rs',
-              'crates/horizon-client/src/game/android.rs',
-          ]:
-              src = and_root / rel
-              dst = up / rel
-              if src.is_dir():
-                  if dst.exists():
-                      shutil.rmtree(dst)
-                  shutil.copytree(src, dst)
-              elif src.is_file():
-                  dst.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(src, dst)
+          echo ""
+          echo "=== 3. client_lib.rs (android refs in MocLG) ==="
+          grep -n -C 2 "android" /tmp/hz-and/crates/horizon-client/src/client_lib.rs || true
 
-          print('=== save.rs lock lines (26.4.1) ===')
-          save_txt = (up / 'crates/horizon-client/src/save.rs').read_text(encoding='utf-8').splitlines()
-          for i, line in enumerate(save_txt, 1):
-              if 'try_lock' in line or 'already open' in line or 'session.lock' in line:
-                  start = max(0, i - 3)
-                  end = min(len(save_txt), i + 4)
-                  print(f'--- lines {start+1}-{end} ---')
-                  for j in range(start, end):
-                      print(f'{j+1}: {save_txt[j]}')
+          echo ""
+          echo "=== 4. entry.rs (android refs in MocLG) ==="
+          grep -n -C 4 "android" /tmp/hz-and/crates/horizon-client/src/entry.rs || true
 
-          print('\n=== audio.rs output/stream lines (26.4.1) ===')
-          aud_txt = (up / 'crates/horizon-client-render/src/audio.rs').read_text(encoding='utf-8').splitlines()
-          for i, line in enumerate(aud_txt, 1):
-              if any(k in line for k in ['pub struct ', 'fn open', 'cpal', 'OutputStream', 'target_opened', 'fn spawn', 'Mixer']):
-                  print(f'{i}: {line}')
+          echo ""
+          echo "=== 5. horizon-client/Cargo.toml (android refs in MocLG) ==="
+          grep -n -C 4 "android" /tmp/hz-and/crates/horizon-client/Cargo.toml | head -n 60 || true
 
-          print('\n=== Dry-Run patch_horizon.py Functions ===')
-          spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
-          mod = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(mod)
-          for name in [
-              'patch_mod_rs', 'patch_jni_rs', 'patch_audio_rs',
-              'patch_install_rs', 'patch_launcher_rs', 'patch_gfx_rs',
-              'patch_game_android_rs', 'patch_save_rs', 'patch_dns_srv',
-          ]:
-              fn = getattr(mod, name, None)
-              if fn is None:
-                  continue
-              try:
-                  fn(up)
-                  print(f'  [PASS] {name}')
-              except Exception as e:
-                  print(f'  [FAIL] {name}: {e}')
-          EOF
+          echo ""
+          echo "=== 6. horizon-client-render/Cargo.toml (android refs in MocLG) ==="
+          grep -n -C 3 "android" /tmp/hz-and/crates/horizon-client-render/Cargo.toml || true
+
+          echo ""
+          echo "=== 7. horizon-client-input/Cargo.toml (android refs in MocLG) ==="
+          grep -n -C 3 "android" /tmp/hz-and/crates/horizon-client-input/Cargo.toml || true
