@@ -8,45 +8,130 @@ on:
 
 jobs:
   check:
-    name: Patch & Inspect Horizon 26.4.1 (arm64-v8a)
+    name: Cargo Check Horizon 26.4.1 (Fixed)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout FCL (horizon-26.4.1)
         uses: actions/checkout@v4
 
-      - name: Clone upstream 26.4.1 + MocLG 26.3 & inspect remaining 7 error groups
+      - name: Set up Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-hz2641-${{ runner.os }}
+
+      - name: Clone, apply 26.4.1 Android port fixes, and run cargo check
         run: |
           git clone --depth 1 https://github.com/horizon-rust/horizon.git /tmp/hz-up
           git clone --depth 1 https://github.com/MocLG/horizon-android.git /tmp/hz-and
           echo "Upstream HEAD: $(git -C /tmp/hz-up rev-parse --short HEAD) ($(git -C /tmp/hz-up log -1 --format=%cs))"
 
-          echo "=== 1. GameApp trait definition ==="
-          grep -rn -A 25 "trait GameApp" /tmp/hz-up/crates/horizon-client/src/ | head -n 40 || true
+          python3 - << 'EOF'
+          import pathlib, shutil, importlib.util, re
 
-          echo ""
-          echo "=== 2. App::Ready definition ==="
-          grep -rn -C 5 "Ready(" /tmp/hz-up/crates/horizon-client/src/game/ | head -n 25 || true
+          up = pathlib.Path('/tmp/hz-up')
+          and_root = pathlib.Path('/tmp/hz-and')
 
-          echo ""
-          echo "=== 3. audio.rs output methods ==="
-          grep -n "pub fn .*output\|fn .*output" /tmp/hz-up/crates/horizon-client-render/src/audio.rs | head -n 25 || true
+          # 1. Copy Android-only files & controls module from MocLG
+          for rel in [
+              'android',
+              'crates/horizon-client/src/android',
+              'crates/horizon-client/src/android_main.rs',
+              'crates/horizon-client/src/controls.rs',
+              'crates/horizon-client/src/controls',
+          ]:
+              src = and_root / rel
+              dst = up / rel
+              if src.is_dir():
+                  if dst.exists():
+                      shutil.rmtree(dst)
+                  shutil.copytree(src, dst)
+              elif src.is_file():
+                  dst.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(src, dst)
 
-          echo ""
-          echo "=== 4. GUI_MIN_HEIGHT ==="
-          grep -rn "GUI_MIN_HEIGHT" /tmp/hz-up/crates/ | head -n 10 || true
+          dst_game_and = up / 'crates/horizon-client/src/game/runtime/android.rs'
+          dst_game_and.parent.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(and_root / 'crates/horizon-client/src/game/android.rs', dst_game_and)
 
-          echo ""
-          echo "=== 5. resource_loader::loading_app / loading ==="
-          grep -rn "fn loading" /tmp/hz-up/crates/horizon-client/src/ | head -n 20 || true
+          # 2. Declare pub mod android & controls in client_lib.rs
+          cl = up / 'crates/horizon-client/src/client_lib.rs'
+          cl_txt = cl.read_text(encoding='utf-8')
+          add_mods = ''
+          if 'mod android;' not in cl_txt:
+              add_mods += '#[cfg(target_os = "android")]\npub mod android;\n'
+          if 'mod controls;' not in cl_txt:
+              add_mods += 'pub mod controls;\n'
+          if add_mods:
+              cl.write_text(cl_txt.replace('pub mod advancements;\n', add_mods + 'pub mod advancements;\n', 1), encoding='utf-8')
 
-          echo ""
-          echo "=== 6. set_system_fonts in MocLG ==="
-          grep -rn -A 10 "fn set_system_fonts" /tmp/hz-and/crates/ || true
+          # 3. Make pad_typing & pad_osk_output pub(crate) in pad_menu.rs
+          pm = up / 'crates/horizon-client/src/game/interface/pad_menu.rs'
+          pm_txt = pm.read_text(encoding='utf-8')
+          pm_txt = pm_txt.replace('    fn pad_typing(&self) -> bool {', '    pub(crate) fn pad_typing(&self) -> bool {', 1)
+          pm_txt = pm_txt.replace('    fn pad_osk_output(&mut self, out: osk::Output) {', '    pub(crate) fn pad_osk_output(&mut self, out: osk::Output) {', 1)
+          pm.write_text(pm_txt, encoding='utf-8')
 
-          echo ""
-          echo "=== 7. set_preference / pad_typing / pad_osk_output locations ==="
-          grep -rn "fn set_preference\|fn pad_typing\|fn pad_osk_output" /tmp/hz-up/crates/horizon-client/src/ || true
+          # 4. Make set_preference pub & add set_system_fonts stub in ui_theme.rs
+          ut = up / 'crates/horizon-client/src/ui_theme.rs'
+          ut_txt = ut.read_text(encoding='utf-8')
+          ut_txt = ut_txt.replace('pub(crate) fn set_preference(', 'pub fn set_preference(', 1)
+          if 'fn set_system_fonts(' not in ut_txt:
+              ut_txt += '\npub fn set_system_fonts(_interface: Option<Vec<u8>>, _fallbacks: Vec<Vec<u8>>) {}\n'
+          ut.write_text(ut_txt, encoding='utf-8')
 
+          # 5. Update split.host -> split.game() in runtime/android.rs and check loading_app / GUI_MIN_HEIGHT
+          ga = dst_game_and
+          ga_txt = ga.read_text(encoding='utf-8')
+          ga_txt = ga_txt.replace('split.host', 'split.game()')
+          ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT', '240u32')
+          ga_txt = ga_txt.replace('super::resource_loader::loading_app', 'super::super::resource_loader::loading_app')
+          ga.write_text(ga_txt, encoding='utf-8')
+
+          # 6. Add game_ref helper to GameApp trait? Keep simple: check exact error count first
+          # 7. Apply compatible patch_horizon.py hooks
+          spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          for name in ['patch_mod_rs', 'patch_jni_rs', 'patch_install_rs', 'patch_launcher_rs', 'patch_gfx_rs', 'patch_dns_srv']:
+              try:
+                  getattr(mod, name)(up)
+                  print(f'[PATCH OK] {name}')
+              except Exception as e:
+                  print(f'[PATCH SKIP] {name}: {e}')
+          EOF
+
+          NDK_ROOT="${ANDROID_NDK_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n 1)}"
+          TOOLCHAIN="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_DIR=/tmp/hz-target
+
+          set +e
+          cargo check --manifest-path /tmp/hz-up/Cargo.toml \
+            -p horizon-client \
+            --target aarch64-linux-android \
+            --no-default-features \
+            --features system-allocator 2>&1 | tee /tmp/cargo-check.log
+          RC=${PIPESTATUS[0]}
+          set -e
           echo ""
-          echo "=== 8. client_lib.rs top 40 lines (upstream) ==="
-          head -n 40 /tmp/hz-up/crates/horizon-client/src/client_lib.rs || true
+          echo "=== CARGO CHECK EXIT CODE: $RC ==="
+          python3 - << 'EOF'
+          import pathlib, re
+          ansi = re.compile(r'\x1b\[[0-9;]*m')
+          lines = [ansi.sub('', l).rstrip() for l in pathlib.Path('/tmp/cargo-check.log').read_text(encoding='utf-8', errors='replace').splitlines()]
+          errs = [l for l in lines if 'error[E' in l or 'error: could not compile' in l]
+          print(f'=== ERROR COUNT: {len(errs)} ===')
+          for e in errs[:45]:
+              print(' ', e)
+          EOF
