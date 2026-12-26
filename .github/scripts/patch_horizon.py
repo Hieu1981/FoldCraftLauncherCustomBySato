@@ -837,6 +837,7 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                         game.pad_osk_output(osk::Output::Text(ch.to_string()));
                     }
                 }
+                #[allow(unsafe_code)]
                 jni::FclInputEvent::SurfaceSize { width, height } => {
                     if let Some(window) = self.window() {
                         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
