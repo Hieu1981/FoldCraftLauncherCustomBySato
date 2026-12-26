@@ -114,6 +114,18 @@ jobs:
               ut_txt += '\npub fn set_system_fonts(_interface: Option<Vec<u8>>, _fallbacks: Vec<Vec<u8>>) {}\n'
           ut.write_text(ut_txt, encoding='utf-8')
 
+          # 5b. Fix the 15 errors in controls/* (Ui::rounded_px, Ui::border_px, Face::Control)
+          ctrl_dir = up / 'crates/horizon-client/src/controls'
+          if ctrl_dir.is_dir():
+              for cp in list(ctrl_dir.rglob('*.rs')) + [up / 'crates/horizon-client/src/controls.rs']:
+                  if not cp.is_file():
+                      continue
+                  ct = cp.read_text(encoding='utf-8')
+                  ct = ct.replace('Face::Control', 'Face::Text')
+                  ct = ct.replace('.rounded_px(', '.rounded(')
+                  ct = ct.replace('.border_px(', '.border(')
+                  cp.write_text(ct, encoding='utf-8')
+
           # 6. Minimal AudioTrack writer hook shim in 26.4.1 audio.rs
           aud_p = up / 'crates/horizon-client-render/src/audio.rs'
           aud_txt = aud_p.read_text(encoding='utf-8')
