@@ -45,7 +45,6 @@ jobs:
               'android',
               'crates/horizon-client/src/android',
               'crates/horizon-client/src/android_main.rs',
-              'crates/horizon-client/src/game/android.rs',
           ]:
               src = and_root / rel
               dst = up / rel
@@ -57,13 +56,22 @@ jobs:
                   dst.parent.mkdir(parents=True, exist_ok=True)
                   shutil.copy2(src, dst)
 
+          # Horizon 26.4.1 requires game module roots inside an area folder
+          print('=== src/game/ area folders ===')
+          for p in sorted((up / 'crates/horizon-client/src/game').iterdir()):
+              if p.is_dir():
+                  print(' ', p.name)
+          dst_game_and = up / 'crates/horizon-client/src/game/runtime/android.rs'
+          dst_game_and.parent.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(and_root / 'crates/horizon-client/src/game/android.rs', dst_game_and)
+
           # Apply compatible patch_horizon.py hooks
           spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
           mod = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(mod)
           for name in [
               'patch_mod_rs', 'patch_jni_rs', 'patch_install_rs',
-              'patch_launcher_rs', 'patch_gfx_rs', 'patch_game_android_rs',
+              'patch_launcher_rs', 'patch_gfx_rs',
               'patch_dns_srv',
           ]:
               try:
