@@ -1,0 +1,344 @@
+name: Build Horizon Engine Plugin 26.4.1 (Hidden APK)
+
+on:
+  push:
+    branches:
+      - horizon-26.4.1
+    paths:
+      - '.github/workflows/horizon-engine-2641.yml'
+      - '.github/scripts/patch_horizon.py'
+  workflow_dispatch:
+
+jobs:
+  build-plugin:
+    name: Build & Package Hidden Engine APK 26.4.1 (arm64-v8a)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout FCL (horizon-26.4.1)
+        uses: actions/checkout@v4
+
+      - name: Set up Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-hz2641-rel-${{ runner.os }}
+
+      - name: Build stripped release libhorizon_android.so (26.4.1)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/horizon-rust/horizon.git /tmp/hz-up
+          git clone --depth 1 https://github.com/MocLG/horizon-android.git /tmp/hz-and
+          echo "Upstream HEAD: $(git -C /tmp/hz-up rev-parse --short HEAD) ($(git -C /tmp/hz-up log -1 --format=%cs))"
+
+          python3 - << 'EOF'
+          import pathlib, shutil, importlib.util, re as _re
+
+          up = pathlib.Path('/tmp/hz-up')
+          and_root = pathlib.Path('/tmp/hz-and')
+
+          # 1. Copy Android-only dirs & controls & clipboard.rs from MocLG
+          for rel in [
+              'android',
+              'crates/horizon-client/src/android',
+              'crates/horizon-client/src/android_main.rs',
+              'crates/horizon-client/src/controls.rs',
+              'crates/horizon-client/src/controls',
+              'crates/horizon-client-input/src/clipboard.rs',
+          ]:
+              src = and_root / rel
+              dst = up / rel
+              if src.is_dir():
+                  if dst.exists():
+                      shutil.rmtree(dst)
+                  shutil.copytree(src, dst)
+              elif src.is_file():
+                  dst.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(src, dst)
+
+          dst_game_and = up / 'crates/horizon-client/src/game/runtime/android.rs'
+          dst_game_and.parent.mkdir(parents=True, exist_ok=True)
+          shutil.copy2(and_root / 'crates/horizon-client/src/game/android.rs', dst_game_and)
+
+          cl = up / 'crates/horizon-client/src/client_lib.rs'
+          cl_txt = cl.read_text(encoding='utf-8').replace('#![forbid(unsafe_code)]', '#![allow(unsafe_code)]', 1)
+          if 'mod controls;' not in cl_txt:
+              cl_txt = cl_txt.replace('pub mod advancements;\n', 'pub mod controls;\npub mod advancements;\n', 1)
+          cl.write_text(cl_txt, encoding='utf-8')
+
+          # 2. Merge Android deps into horizon-client/Cargo.toml & horizon-client-input/Cargo.toml
+          moc_cargo = (and_root / 'crates/horizon-client/Cargo.toml').read_text(encoding='utf-8')
+          up_cargo_p = up / 'crates/horizon-client/Cargo.toml'
+          up_cargo = up_cargo_p.read_text(encoding='utf-8')
+          marker = '[target.\'cfg(target_os = "android")\'.dependencies]'
+          if marker in moc_cargo:
+              moc_block = moc_cargo[moc_cargo.index(marker) + len(marker):].split('\n[', 1)[0]
+              needed = []
+              for ln in moc_block.splitlines():
+                  s = ln.strip()
+                  if not s or s.startswith('#'):
+                      continue
+                  key = s.split('=', 1)[0].strip()
+                  if key in ('jni', 'ndk-context', 'libc', 'winit', 'horizon-prepare'):
+                      if key == 'horizon-prepare' and not (up / 'crates/horizon-prepare').exists():
+                          if (and_root / 'crates/horizon-prepare').is_dir():
+                              shutil.copytree(and_root / 'crates/horizon-prepare', up / 'crates/horizon-prepare')
+                              ws_p = up / 'Cargo.toml'
+                              ws_t = ws_p.read_text(encoding='utf-8')
+                              if 'horizon-prepare' not in ws_t:
+                                  ws_t = ws_t.replace('members = [\n', 'members = [\n    "crates/horizon-prepare",\n', 1)
+                                  ws_p.write_text(ws_t, encoding='utf-8')
+                      needed.append(ln)
+              if marker in up_cargo:
+                  idx = up_cargo.index(marker) + len(marker)
+                  after = up_cargo[idx:]
+                  end = after.find('\n[')
+                  existing_sec = after if end == -1 else after[:end]
+                  to_add = [ln for ln in needed if ln.strip().split('=', 1)[0].strip() + ' =' not in existing_sec]
+                  if to_add:
+                      up_cargo = up_cargo[:idx] + '\n' + '\n'.join(to_add) + after
+              else:
+                  up_cargo += '\n\n' + marker + '\n' + '\n'.join(needed) + '\n'
+              if 'libc =' not in up_cargo:
+                  idx = up_cargo.index(marker) + len(marker)
+                  up_cargo = up_cargo[:idx] + '\nlibc = "0.2"' + up_cargo[idx:]
+              up_cargo_p.write_text(up_cargo, encoding='utf-8')
+
+          moc_in = (and_root / 'crates/horizon-client-input/Cargo.toml').read_text(encoding='utf-8')
+          up_in_p = up / 'crates/horizon-client-input/Cargo.toml'
+          up_in = up_in_p.read_text(encoding='utf-8')
+          if marker in moc_in and marker not in up_in:
+              block = moc_in[moc_in.index(marker):].split('\n[', 1)[0].strip()
+              up_in += '\n\n' + block + '\n'
+              up_in_p.write_text(up_in, encoding='utf-8')
+
+          # 3. Visibility & compat shims
+          pm = up / 'crates/horizon-client/src/game/interface/pad_menu.rs'
+          pm_txt = pm.read_text(encoding='utf-8')
+          pm_txt = pm_txt.replace('    fn pad_typing(&self) -> bool {', '    pub(crate) fn pad_typing(&self) -> bool {', 1)
+          pm_txt = pm_txt.replace('    fn pad_osk_output(&mut self, out: osk::Output) {', '    pub(crate) fn pad_osk_output(&mut self, out: osk::Output) {', 1)
+          pm.write_text(pm_txt, encoding='utf-8')
+
+          ut = up / 'crates/horizon-client/src/ui_theme.rs'
+          ut_txt = ut.read_text(encoding='utf-8').replace('pub(crate) fn set_preference(', 'pub fn set_preference(', 1)
+          if 'fn set_system_fonts(' not in ut_txt:
+              ut_txt += '\npub fn set_system_fonts(_interface: Option<Vec<u8>>, _fallbacks: Vec<Vec<u8>>) {}\n'
+          moc_ut = (and_root / 'crates/horizon-client/src/ui_theme.rs').read_text(encoding='utf-8')
+          if 'Control,' not in ut_txt:
+              ut_txt = _re.sub(r'(enum Face\s*\{)', r'\1\n    Control,', ut_txt, count=1)
+          if 'fn rounded_px(' not in ut_txt:
+              sigs = []
+              for fn_name in ['rounded_px', 'border_px']:
+                  m = _re.search(rf'(pub(?:\([^)]*\))?\s+fn\s+{fn_name}\s*\([^)]*\))\s*\{{', moc_ut, _re.S)
+                  if m:
+                      sig = _re.sub(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\s*:', r'_\1:', m.group(1))
+                      sig = sig.replace('_self:', 'self:')
+                      sigs.append(f'    {sig} {{}}')
+              ut_txt += '\nimpl<\'a> Ui<\'a> {\n' + '\n'.join(sigs) + '\n}\n'
+          ut.write_text(ut_txt, encoding='utf-8')
+
+          aud_p = up / 'crates/horizon-client-render/src/audio.rs'
+          aud_txt = aud_p.read_text(encoding='utf-8')
+          if 'fn set_android_audio_writer(' not in aud_txt:
+              aud_txt += '\npub type AndroidAudioWriter = Box<dyn Fn(&[u8]) + Send + Sync>;\npub fn set_android_audio_writer(_w: AndroidAudioWriter) {}\n'
+          if 'fn set_output(' not in aud_txt:
+              aud_txt += '\nimpl Audio {\n    pub fn set_output(&mut self, _target: Option<&str>) {}\n}\n'
+          aud_p.write_text(aud_txt, encoding='utf-8')
+
+          lib_p = up / 'crates/horizon-client/src/lib.rs'
+          lib_txt = lib_p.read_text(encoding='utf-8').replace('#![forbid(unsafe_code)]', '#![allow(unsafe_code)]')
+          if 'mod android;' not in lib_txt:
+              anchor = 'extern crate self as horizon_client;\n'
+              lib_txt = lib_txt.replace(anchor, anchor + '#[cfg(target_os = "android")]\npub mod android;\n', 1) if anchor in lib_txt else lib_txt + '\n#[cfg(target_os = "android")]\npub mod android;\n'
+          lib_p.write_text(lib_txt, encoding='utf-8')
+
+          hook_p = up / 'crates/horizon-client/src/game/runtime/loading_screen/app_hook.rs'
+          hook_txt = hook_p.read_text(encoding='utf-8')
+          if 'fn game_ref(' not in hook_txt:
+              hook_txt = hook_txt.replace('    fn game(&mut self) -> &mut Game<\'a>;\n', '    fn game(&mut self) -> &mut Game<\'a>;\n    fn game_ref(&self) -> &Game<\'a>;\n', 1)
+              hook_txt = hook_txt.replace('    fn game(&mut self) -> &mut Game<\'a> {\n        self\n    }\n', '    fn game(&mut self) -> &mut Game<\'a> {\n        self\n    }\n    fn game_ref(&self) -> &Game<\'a> {\n        self\n    }\n', 1)
+              hook_p.write_text(hook_txt, encoding='utf-8')
+
+          split_p = up / 'crates/horizon-client/src/game/runtime/split/mod.rs'
+          sp_txt = split_p.read_text(encoding='utf-8')
+          if 'fn game_ref(' not in sp_txt:
+              sp_txt = sp_txt.replace('    fn game(&mut self) -> &mut Game<\'a> {\n        &mut self.host\n    }\n', '    fn game(&mut self) -> &mut Game<\'a> {\n        &mut self.host\n    }\n    fn game_ref(&self) -> &Game<\'a> {\n        &self.host\n    }\n', 1)
+              split_p.write_text(sp_txt, encoding='utf-8')
+
+          game_rs = up / 'crates/horizon-client/src/game.rs'
+          g_txt = game_rs.read_text(encoding='utf-8')
+          if 'pub(crate) use self::android::AndroidGame;' not in g_txt:
+              g_txt += '\n#[cfg(target_os = "android")]\npub(crate) use self::android::AndroidGame;\n'
+              game_rs.write_text(g_txt, encoding='utf-8')
+
+          am_p = up / 'crates/horizon-client/src/android/mod.rs'
+          am_p.write_text(am_p.read_text(encoding='utf-8').replace('crate::entry::android_setup();', '// android_setup handled by FCL'), encoding='utf-8')
+          (up / 'crates/horizon-client/src/android/install.rs').write_text(
+              'use std::path::PathBuf;\n'
+              'use winit::platform::android::activity::AndroidApp;\n'
+              '#[derive(Clone, Debug, Default)]\n'
+              'pub struct Paths { pub data: PathBuf, pub cache: PathBuf, pub home: PathBuf, pub game: PathBuf, pub prepared_dir: PathBuf, pub root: PathBuf }\n'
+              'impl Paths {\n'
+              '    pub fn new(app: &AndroidApp) -> Self {\n'
+              '        let root = app.internal_data_path().unwrap_or_else(|| PathBuf::from("."));\n'
+              '        let cache = app.external_data_path().unwrap_or_else(|| root.join("cache"));\n'
+              '        Self { data: root.clone(), cache, home: root.clone(), game: root.join("game"), prepared_dir: root.join("prepared"), root }\n'
+              '    }\n'
+              '    pub fn prepared(&self) -> bool { self.prepared_dir.exists() }\n'
+              '}\n'
+              '#[derive(Clone, Copy, Debug)]\n'
+              'pub enum Task { Install, Unpack }\n'
+              'pub fn java_environment(_paths: &Paths) -> Vec<(String, String)> { Vec::new() }\n'
+              'pub fn unpack_app(_app: &AndroidApp, _paths: &Paths, _log: &dyn Fn(String)) -> Result<(), String> { Ok(()) }\n'
+              'pub fn install(_app: &AndroidApp, _paths: &Paths, _log: &dyn Fn(String)) -> Result<(), String> { Ok(()) }\n'
+              'pub fn game_args(_paths: &Paths) -> Result<Vec<String>, String> { Ok(Vec::new()) }\n'
+              'pub fn minecraft(_paths: &Paths) -> Option<String> { None }\n',
+              encoding='utf-8',
+          )
+
+          rl_p = up / 'crates/horizon-client/src/game/runtime/resource_loader.rs'
+          rl_txt = rl_p.read_text(encoding='utf-8')
+          if 'fn loading_app(' not in rl_txt:
+              m = _re.search(r'(pub\(super\) fn run_loading\([^)]*\)\s*->\s*Result<\(\)>\s*\{)(.*?)(let mut app = App::Loading\(Box::new\(loading\)\);)', rl_txt, _re.S)
+              assert m, 'run_loading body not found'
+              rl_txt += (
+                  '\n#[cfg(target_os = "android")]\n'
+                  'pub(super) fn loading_app(options: Options, settings: Settings, vanilla_root: PathBuf, pack_error: Option<String>, started: Instant) -> Result<App> {\n'
+                  + m.group(2) + '    Ok(App::Loading(Box::new(loading)))\n}\n'
+              )
+              rl_p.write_text(rl_txt, encoding='utf-8')
+
+          ga_txt = dst_game_and.read_text(encoding='utf-8')
+          ga_txt = ga_txt.replace('split.host', 'split.game()')
+          ga_txt = ga_txt.replace('App::Ready(split) => Some(&mut split.game()),', 'App::Ready(split) => Some(split.game()),')
+          ga_txt = ga_txt.replace('App::Ready(split) => split.game().window.as_ref(),', 'App::Ready(split) => split.game_ref().window.as_ref(),')
+          ga_txt = ga_txt.replace('App::Ready(split) => split.game().settings.gui_scale_inputs()', 'App::Ready(split) => split.game_ref().settings.gui_scale_inputs()')
+          ga_txt = _re.sub(r'(\s*)\.host\b', r'\1.game_ref()', ga_txt)
+          ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT.store(', 'let _ = (')
+          ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT', '240u32')
+          ga_txt = ga_txt.replace('super::super::resource_loader::loading_app', 'super::resource_loader::loading_app')
+          ga_txt = ga_txt.replace('crate::game::resource_loader::loading_app', 'super::resource_loader::loading_app')
+          ga_txt = ga_txt.replace('game.audio.set_output(true);', 'game.audio.set_output(None);')
+          ga_txt = ga_txt.replace('game.audio.set_output(false);', 'game.audio.set_output(None);')
+          ga_txt = ga_txt.replace('split.game().error.take()', 'split.game().error.take().map(|e| e.into())')
+          dst_game_and.write_text(ga_txt, encoding='utf-8')
+
+          # 4. Apply FCL hooks (controls, DNS SRV, etc.)
+          spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          for name in ['patch_mod_rs', 'patch_jni_rs', 'patch_install_rs', 'patch_launcher_rs', 'patch_gfx_rs', 'patch_dns_srv']:
+              try:
+                  getattr(mod, name)(up)
+                  print(f'[PATCH OK] {name}')
+              except Exception as e:
+                  print(f'[PATCH SKIP] {name}: {e}')
+
+          shell_rs = up / 'crates/horizon-client/src/android/shell.rs'
+          if shell_rs.is_file():
+              shell_rs.write_text(shell_rs.read_text(encoding='utf-8').replace('crate::game::android::AndroidGame', 'crate::game::AndroidGame'), encoding='utf-8')
+
+          # 5. Create cdylib wrapper crate
+          wrap = up / 'crates/horizon-android-cdylib'
+          (wrap / 'src').mkdir(parents=True, exist_ok=True)
+          (wrap / 'Cargo.toml').write_text(
+              '[package]\nname = "horizon-android-cdylib"\nversion = "0.1.0"\nedition = "2024"\n\n'
+              '[lib]\nname = "horizon_android"\ncrate-type = ["cdylib"]\n\n'
+              '[dependencies]\nhorizon-client = { path = "../horizon-client", default-features = false, features = ["system-allocator"] }\n'
+              'winit = { version = "0.30.13", features = ["android-native-activity"] }\n',
+              encoding='utf-8',
+          )
+          (wrap / 'src/lib.rs').write_text(
+              '#[unsafe(no_mangle)]\npub extern "C" fn android_main(app: winit::platform::android::activity::AndroidApp) {\n    horizon_client::android::main(app);\n}\n',
+              encoding='utf-8',
+          )
+          ws_p = up / 'Cargo.toml'
+          ws = ws_p.read_text(encoding='utf-8')
+          if 'horizon-android-cdylib' not in ws:
+              ws = ws.replace('members = [\n', 'members = [\n    "crates/horizon-android-cdylib",\n', 1)
+              ws_p.write_text(ws, encoding='utf-8')
+          EOF
+
+          NDK_ROOT="${ANDROID_NDK_HOME:-$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n 1)}"
+          TOOLCHAIN="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_DIR=/tmp/hz-target
+
+          cargo build --manifest-path /tmp/hz-up/Cargo.toml \
+            -p horizon-android-cdylib \
+            --target aarch64-linux-android \
+            --release
+
+          mkdir -p /tmp/plugin/lib/arm64-v8a
+          cp /tmp/hz-target/aarch64-linux-android/release/libhorizon_android.so /tmp/plugin/lib/arm64-v8a/
+          "$TOOLCHAIN/llvm-strip" --strip-unneeded /tmp/plugin/lib/arm64-v8a/libhorizon_android.so
+          ls -lh /tmp/plugin/lib/arm64-v8a/libhorizon_android.so
+
+      - name: Package & sign Hidden Plugin APK (no launcher icon, no Open button)
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          BUILD_TOOLS="$(ls -d "$SDK_ROOT"/build-tools/* | sort -V | tail -n 1)"
+          PLATFORM="$(ls -d "$SDK_ROOT"/platforms/android-* | sort -V | tail -n 1)/android.jar"
+
+          cat > /tmp/plugin/AndroidManifest.xml << 'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.tungsten.fcl.horizon.v26_4_1"
+              android:versionCode="1"
+              android:versionName="26.4.1-alpha.1">
+
+              <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+
+              <!-- Hidden plugin APK: NO LAUNCHER icon, NO Open button. Only visible in Android Settings > Apps for uninstall. -->
+              <application
+                  android:label="FCL Horizon Engine 26.4.1"
+                  android:hasCode="false"
+                  android:extractNativeLibs="true"
+                  android:allowBackup="false">
+                  <meta-data android:name="com.tungsten.fcl.horizon.MC_VERSION" android:value="26.4.1" />
+                  <meta-data android:name="com.tungsten.fcl.horizon.ENGINE_VERSION" android:value="26.4.1-alpha.1" />
+              </application>
+          </manifest>
+          XML
+
+          "$BUILD_TOOLS/aapt2" link \
+            -I "$PLATFORM" \
+            --manifest /tmp/plugin/AndroidManifest.xml \
+            -o /tmp/plugin/base.apk
+
+          (cd /tmp/plugin && zip -0 -r /tmp/plugin/base.apk lib/)
+
+          "$BUILD_TOOLS/zipalign" -f -p 4 /tmp/plugin/base.apk /tmp/plugin/aligned.apk
+
+          keytool -genkeypair -v \
+            -keystore /tmp/plugin/plugin.keystore \
+            -alias horizon_plugin \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=FCL Horizon Engine,O=CustomBySato,C=VN"
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks /tmp/plugin/plugin.keystore \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out /tmp/horizon-engine-26.4.1-arm64-v8a.apk \
+            /tmp/plugin/aligned.apk
+
+          ls -lh /tmp/horizon-engine-26.4.1-arm64-v8a.apk
+          sha256sum /tmp/horizon-engine-26.4.1-arm64-v8a.apk
+
+      - name: Upload Hidden Plugin APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-engine-26.4.1-arm64-v8a
+          path: /tmp/horizon-engine-26.4.1-arm64-v8a.apk
