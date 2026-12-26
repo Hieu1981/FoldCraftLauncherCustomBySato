@@ -40,8 +40,11 @@ public class HorizonActivity extends NativeActivity {
             android.system.Os.setenv("RUST_MIN_STACK", "16777216", true);
         } catch (Throwable ignored) {
         }
-        System.loadLibrary("horizon");
     }
+
+    private String activeMcVersion = "26.3";
+    private String activePluginSo = null;
+    private ClassLoader pluginClassLoader = null;
 
     static native void nativeText(String text);
     static native void nativeKey(int key);
@@ -275,8 +278,55 @@ public class HorizonActivity extends NativeActivity {
     }
 
     @Override
+    public ClassLoader getClassLoader() {
+        if (pluginClassLoader != null) {
+            return pluginClassLoader;
+        }
+        return super.getClassLoader();
+    }
+
+    @Override
     protected void onCreate(Bundle state) {
         activeInstance = this;
+        try {
+            Intent launchIntent = getIntent();
+            if (launchIntent != null) {
+                String mcVer = launchIntent.getStringExtra("horizon_mc_version");
+                if (mcVer != null && !mcVer.isEmpty()) {
+                    activeMcVersion = mcVer;
+                }
+                String pluginSo = launchIntent.getStringExtra("horizon_plugin_so");
+                if (pluginSo != null && !pluginSo.isEmpty() && new java.io.File(pluginSo).isFile()) {
+                    activePluginSo = pluginSo;
+                }
+            }
+            if (activePluginSo != null) {
+                final String resolvedSo = activePluginSo;
+                final ClassLoader parent = super.getClassLoader();
+                pluginClassLoader = new dalvik.system.BaseDexClassLoader("", null, new java.io.File(resolvedSo).getParent(), parent) {
+                    @Override
+                    public String findLibrary(String name) {
+                        if ("horizon".equals(name) || "horizon_android".equals(name)) {
+                            return resolvedSo;
+                        }
+                        return super.findLibrary(name);
+                    }
+                };
+                System.load(resolvedSo);
+                android.util.Log.i("HorizonActivity", "Loaded Horizon plugin engine " + activeMcVersion + " from " + resolvedSo);
+            } else {
+                System.loadLibrary("horizon");
+                android.util.Log.i("HorizonActivity", "Loaded bundled Horizon engine (" + activeMcVersion + ")");
+            }
+        } catch (Throwable t) {
+            android.util.Log.e("HorizonActivity", "Failed to load Horizon plugin engine, falling back to bundled 26.3", t);
+            activePluginSo = null;
+            pluginClassLoader = null;
+            try {
+                System.loadLibrary("horizon");
+            } catch (Throwable ignored) {
+            }
+        }
         exportActiveDnsServers();
         final Thread.UncaughtExceptionHandler prevHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
@@ -680,7 +730,7 @@ public class HorizonActivity extends NativeActivity {
         card.addView(spinner);
 
         android.widget.TextView title = new android.widget.TextView(this);
-        title.setText("Đang khởi động Horizon (MC 26.3)");
+        title.setText("Đang khởi động Horizon (MC " + activeMcVersion + ")");
         title.setTextColor(android.graphics.Color.WHITE);
         title.setTextSize(16f);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);

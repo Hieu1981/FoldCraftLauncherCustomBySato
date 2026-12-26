@@ -147,6 +147,14 @@ object HorizonEngineManager {
         return getInstalledNativeDirByPackage(context, pkgName)
     }
 
+    fun getInstalledPluginSoFile(context: Context, gameVersion: String): File? {
+        val dir = getInstalledPluginNativeDir(context, gameVersion) ?: return null
+        val soAndroid = File(dir, "libhorizon_android.so")
+        if (soAndroid.isFile) return soAndroid
+        val soHorizon = File(dir, "libhorizon.so")
+        return if (soHorizon.isFile) soHorizon else null
+    }
+
     private fun getInstalledNativeDirByPackage(context: Context, packageName: String): String? {
         if (packageName.isBlank() || packageName == "builtin") return null
         return runCatching {
@@ -160,7 +168,9 @@ object HorizonEngineManager {
                 context.packageManager.getApplicationInfo(packageName, 0)
             }
             val dir = info.nativeLibraryDir
-            if (!dir.isNullOrBlank() && File(dir, "libhorizon_android.so").exists()) dir else null
+            if (!dir.isNullOrBlank() &&
+                (File(dir, "libhorizon_android.so").exists() || File(dir, "libhorizon.so").exists())
+            ) dir else null
         }.getOrNull()
     }
 

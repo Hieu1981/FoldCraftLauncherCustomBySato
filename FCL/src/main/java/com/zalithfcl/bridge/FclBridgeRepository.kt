@@ -2407,6 +2407,7 @@ class FclBridgeRepository(private val context: Context) {
             verSetting?.controller?.takeIf { it.isNotBlank() } ?: currentGlobalSetting().controller
         }.getOrNull()
         val needsPrepare = horizonMcDir != null && !preparedMarker.exists()
+        val targetMcVer = getHorizonGameVersion(targetVerId)
         val loadingDialog = runCatching {
             val ctx = activityContext
             val box = android.widget.LinearLayout(ctx).apply {
@@ -2421,13 +2422,13 @@ class FclBridgeRepository(private val context: Context) {
                     addView(android.widget.TextView(ctx).apply {
                         text = if (needsPrepare) {
                             com.zalithfcl.ui.i18n.UiI18n.tr(
-                                "Đang chuẩn bị Minecraft 26.3 (Horizon)...",
-                                "Preparing Minecraft 26.3 (Horizon)..."
+                                "Đang chuẩn bị Minecraft $targetMcVer (Horizon)...",
+                                "Preparing Minecraft $targetMcVer (Horizon)..."
                             )
                         } else {
                             com.zalithfcl.ui.i18n.UiI18n.tr(
-                                "Đang khởi chạy Minecraft 26.3...",
-                                "Launching Minecraft 26.3..."
+                                "Đang khởi chạy Minecraft $targetMcVer...",
+                                "Launching Minecraft $targetMcVer..."
                             )
                         }
                         textSize = 14f
@@ -2577,10 +2578,15 @@ class FclBridgeRepository(private val context: Context) {
                     }
                 }
             }
+            val pluginSoFile = com.zalithfcl.horizon.HorizonEngineManager.getInstalledPluginSoFile(activityContext, targetMcVer)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 runCatching { loadingDialog?.dismiss() }
                 val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra("horizon_mc_version", targetMcVer)
+                    if (pluginSoFile != null) {
+                        putExtra("horizon_plugin_so", pluginSoFile.absolutePath)
+                    }
                     if (!controllerId.isNullOrBlank()) {
                         putExtra("controller", controllerId)
                     }
