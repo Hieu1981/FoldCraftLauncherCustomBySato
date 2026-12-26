@@ -237,63 +237,26 @@ jobs:
           if inst_p.is_file():
               it = inst_p.read_text(encoding='utf-8')
               it = it.replace('crate::backend::VERSION', 'env!("CARGO_PKG_VERSION")')
-              # Replace android/install.rs with a clean zero-dependency FCL stub (FCL handles downloads & auth)
-              stub_install = '''
-use std::path::{Path, PathBuf};
-
-#[derive(Clone, Debug, Default)]
-pub struct Paths {
-    pub root: PathBuf,
-    pub game_dir: PathBuf,
-    pub prepared: PathBuf,
-}
-
-impl Paths {
-    pub fn under(root: impl AsRef<Path>) -> Self {
-        let root = root.as_ref().to_path_buf();
-        Self { game_dir: root.clone(), prepared: root.join("prepared"), root }
-    }
-    pub fn prepared(&self) -> PathBuf { self.prepared.clone() }
-    pub fn is_installed(&self) -> bool { self.prepared.exists() }
-}
-
-pub fn prepare_offline(_paths: &Paths, _log: &dyn Fn(String)) -> Result<(), String> { Ok(()) }
-pub fn launch_args(_paths: &Paths) -> Vec<String> { Vec::new() }
-pub fn read_version(_paths: &Paths) -> Option<String> { None }
-'''
-              # Keep original if we can just stub the 3 tiny modules cleanly
               inst_p.write_text(it, encoding='utf-8')
           # Write minimal zero-dep stubs for account/mojang/sources so install.rs compiles without desktop launcher deps
-          (up / 'crates/horizon-client/src/account.rs').write_text('''
-pub struct Launch {
-    pub access_token: String,
-    pub uuid: String,
-    pub username: String,
-    pub xuid: String,
-}
-impl Launch {
-    pub fn offline(name: &str) -> Self {
-        Self { access_token: String::new(), uuid: String::new(), username: name.to_string(), xuid: String::new() }
-    }
-}
-pub fn load_signed_in() -> Result<Option<Account>, String> { Ok(None) }
-pub struct Account {
-    pub name: String,
-    pub uuid: String,
-    pub access_token: String,
-}
-''', encoding='utf-8')
-          (up / 'crates/horizon-client/src/mojang.rs').write_text('''
-pub fn version_manifest_url() -> &'static str { "" }
-''', encoding='utf-8')
-          (up / 'crates/horizon-client/src/sources.rs').write_text('''
-#[derive(Clone, Debug, Default)]
-pub struct Pins {
-    pub version: String,
-}
-pub fn load_pins() -> Result<Pins, String> { Ok(Pins::default()) }
-pub fn pins() -> Pins { Pins::default() }
-''', encoding='utf-8')
+          (up / 'crates/horizon-client/src/account.rs').write_text(
+              'pub struct Launch { pub access_token: String, pub uuid: String, pub username: String, pub xuid: String }\n'
+              'impl Launch { pub fn offline(name: &str) -> Self { Self { access_token: String::new(), uuid: String::new(), username: name.to_string(), xuid: String::new() } } }\n'
+              'pub struct Account { pub name: String, pub uuid: String, pub access_token: String }\n'
+              'pub fn load_signed_in() -> Result<Option<Account>, String> { Ok(None) }\n',
+              encoding='utf-8',
+          )
+          (up / 'crates/horizon-client/src/mojang.rs').write_text(
+              'pub fn version_manifest_url() -> &\'static str { "" }\n',
+              encoding='utf-8',
+          )
+          (up / 'crates/horizon-client/src/sources.rs').write_text(
+              '#[derive(Clone, Debug, Default)]\n'
+              'pub struct Pins { pub version: String }\n'
+              'pub fn load_pins() -> Result<Pins, String> { Ok(Pins::default()) }\n'
+              'pub fn pins() -> Pins { Pins::default() }\n',
+              encoding='utf-8',
+          )
           lib_t = lib_p.read_text(encoding='utf-8')
           decl = ''.join(f'#[cfg(target_os = "android")]\npub(crate) mod {m};\n' for m in ('account', 'mojang', 'sources') if f'mod {m};' not in lib_t)
           if decl:
