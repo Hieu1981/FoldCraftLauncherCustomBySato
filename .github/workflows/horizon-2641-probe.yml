@@ -224,15 +224,13 @@ jobs:
           build_p = up / 'crates/horizon-client/build.rs'
           if build_p.is_file():
               b_txt = build_p.read_text(encoding='utf-8')
-              b_txt = _re.sub(r'(\s)mod \{([^}]+)\};', r'\1pub(crate) mod {\2};', b_txt)
-              b_txt = b_txt.replace('" mod {name};"', '" pub(crate) mod {name};"')
-              b_txt = b_txt.replace('"mod {name};"', '"pub(crate) mod {name};"')
+              b_txt = _re.sub(r'(\bmod\b)(\s+)(?=\{)', r'pub(crate) \1\2', b_txt)
+              b_txt = b_txt.replace('" mod ', '" pub(crate) mod ')
+              b_txt = b_txt.replace('format!("mod ', 'format!("pub(crate) mod ')
+              b_txt = b_txt.replace('writeln!(out, "mod ', 'writeln!(out, "pub(crate) mod ')
               build_p.write_text(b_txt, encoding='utf-8')
-              for i, l in enumerate(b_txt.splitlines(), 1):
-                  if 'mod ' in l and 'android' in l or 'game_modules' in l:
-                      print(f'build.rs:{i}: {l}')
 
-          # 6e. Stub android_setup in entry.rs, replace crate::backend::VERSION, locate account/mojang/sources in MocLG
+          # 6e. Stub android_setup in entry.rs, replace crate::backend::VERSION, copy account/mojang/sources from MocLG launcher/src/
           am_p = up / 'crates/horizon-client/src/android/mod.rs'
           if am_p.is_file():
               am_txt = am_p.read_text(encoding='utf-8')
@@ -242,17 +240,34 @@ jobs:
           if inst_p.is_file():
               it = inst_p.read_text(encoding='utf-8')
               it = it.replace('crate::backend::VERSION', 'env!("CARGO_PKG_VERSION")')
-              # Search entire MocLG repo for account.rs, mojang.rs, sources.rs
+              copied_mods = []
               for mname in ('account', 'mojang', 'sources'):
-                  hits = list(and_root.rglob(f'{mname}.rs'))
-                  print(f'MocLG {mname}.rs hits:', [str(p.relative_to(and_root)) for p in hits])
+                  src = and_root / f'launcher/src/{mname}.rs'
+                  if src.is_file():
+                      shutil.copy2(src, up / f'crates/horizon-client/src/{mname}.rs')
+                      copied_mods.append(mname)
+              print('Copied from launcher/src:', copied_mods)
+              if copied_mods:
+                  lib_t = lib_p.read_text(encoding='utf-8')
+                  decl = ''.join(f'#[cfg(target_os = "android")]\npub(crate) mod {m};\n' for m in copied_mods if f'mod {m};' not in lib_t)
+                  if decl:
+                      lib_t = lib_t.replace('#[cfg(target_os = "android")]\npub mod android;\n', '#[cfg(target_os = "android")]\npub mod android;\n' + decl, 1)
+                      lib_p.write_text(lib_t, encoding='utf-8')
               inst_p.write_text(it, encoding='utf-8')
 
-          # 6f. Check where fn loading_app lives in 26.4.1
-          for p in (up / 'crates/horizon-client/src').rglob('*.rs'):
-              t = p.read_text(encoding='utf-8', errors='ignore')
-              if 'fn loading_app' in t:
-                  print('loading_app found in:', p.relative_to(up))
+          # 6f. Inspect resource_loader.rs pub fns so we map loading_app properly
+          rl_p = up / 'crates/horizon-client/src/game/runtime/resource_loader.rs'
+          if rl_p.is_file():
+              print('=== resource_loader.rs pub fns ===')
+              for i, l in enumerate(rl_p.read_text(encoding='utf-8').splitlines(), 1):
+                  if 'fn ' in l and ('pub' in l or 'loading' in l):
+                      print(f'  {i}: {l}')
+          ls_p = up / 'crates/horizon-client/src/game/runtime/loading_screen.rs'
+          if ls_p.is_file():
+              print('=== loading_screen.rs pub fns ===')
+              for i, l in enumerate(ls_p.read_text(encoding='utf-8').splitlines(), 1):
+                  if 'fn ' in l and ('pub' in l or 'app' in l):
+                      print(f'  {i}: {l}')
 
           # 7. Update runtime/android.rs refs
           ga_txt = dst_game_and.read_text(encoding='utf-8')
