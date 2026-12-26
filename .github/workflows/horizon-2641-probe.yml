@@ -1,0 +1,108 @@
+name: Horizon 26.4.1 Port Probe
+
+on:
+  push:
+    branches:
+      - horizon-26.4.1
+  workflow_dispatch:
+
+jobs:
+  probe:
+    name: Probe Horizon 26.4.1 Android Port
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout FCL (horizon-26.4.1)
+        uses: actions/checkout@v4
+
+      - name: Clone upstream horizon-rust/horizon (26.4.1) and MocLG/horizon-android (26.3)
+        run: |
+          git clone --depth 1 https://github.com/horizon-rust/horizon.git /tmp/hz-up
+          git clone --depth 1 https://github.com/MocLG/horizon-android.git /tmp/hz-and
+          echo "Upstream HEAD: $(git -C /tmp/hz-up rev-parse --short HEAD) ($(git -C /tmp/hz-up log -1 --format=%cs))"
+          echo "MocLG HEAD:    $(git -C /tmp/hz-and rev-parse --short HEAD) ($(git -C /tmp/hz-and log -1 --format=%cs))"
+
+      - name: Check Android patch compatibility against Horizon 26.4.1
+        run: |
+          python3 - << 'EOF'
+          import pathlib, sys
+          up = pathlib.Path('/tmp/hz-up')
+          and_root = pathlib.Path('/tmp/hz-and')
+          patch_script = pathlib.Path('.github/scripts/patch_horizon.py').read_text(encoding='utf-8')
+
+          # Copy android-only dirs into upstream for dry inspection
+          import shutil
+          for rel in ['android', 'crates/horizon-client/src/android', 'crates/horizon-client/src/android_main.rs']:
+              src = and_root / rel
+              dst = up / rel
+              if src.is_dir():
+                  if dst.exists():
+                      shutil.rmtree(dst)
+                  shutil.copytree(src, dst)
+              elif src.is_file():
+                  shutil.copy2(src, dst)
+
+          # Check which target files in patch_horizon.py exist in 26.4.1
+          targets = [
+              'crates/horizon-client/src/android/mod.rs',
+              'crates/horizon-client/src/android/jni.rs',
+              'crates/horizon-client/src/android/install.rs',
+              'crates/horizon-client/src/android/launcher.rs',
+              'crates/horizon-client-render/src/audio.rs',
+              'crates/horizon-client-render/src/gfx.rs',
+              'crates/horizon-client/src/game/android.rs',
+              'crates/horizon-client/src/save.rs',
+              'crates/horizon-protocol/src/resolver/dns.rs',
+          ]
+          print('=== Target Files in Horizon 26.4.1 ===')
+          for t in targets:
+              p = up / t
+              print(f"  [{'OK' if p.exists() else 'MISSING'}] {t}")
+
+          # Check key anchors in upstream files that weren't copied from MocLG
+          print('\n=== Key Patch Anchor Checks ===')
+          checks = [
+              ('crates/horizon-client-render/src/gfx.rs', 'fn '),
+              ('crates/horizon-client/src/save.rs', 'try_lock(&file)'),
+              ('crates/horizon-protocol/src/resolver/dns.rs', 'pub(super) fn system_name_servers() -> Vec<SocketAddr>'),
+              ('crates/horizon-client/src/client_lib.rs', 'android'),
+              ('crates/horizon-client/Cargo.toml', 'horizon-client-render'),
+              ('crates/horizon-client-render/src/audio.rs', 'pub fn '),
+          ]
+          for rel, needle in checks:
+              p = up / rel
+              if not p.exists():
+                  print(f'  [MISSING FILE] {rel}')
+              else:
+                  found = needle in p.read_text(encoding='utf-8')
+                  print(f"  [{'FOUND' if found else 'CHANGED'}] {rel} :: {needle!r}")
+
+          # Check Cargo workspace version & supported MC version
+          for rel in ['Cargo.toml', 'crates/horizon-protocol/src/lib.rs', 'crates/horizon-client/Cargo.toml']:
+              p = up / rel
+              if p.exists():
+                  txt = p.read_text(encoding='utf-8')
+                  for line in txt.splitlines():
+                      if '26.4' in line or '26.3' in line or 'version =' in line:
+                          print(f'  [{rel}] {line.strip()}')
+                          break
+
+          # Try running patch_horizon.py on each function independently
+          import importlib.util
+          spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          print('\n=== Dry-Run patch_horizon.py Functions ===')
+          for name in [
+              'patch_mod_rs', 'patch_jni_rs', 'patch_audio_rs',
+              'patch_install_rs', 'patch_launcher_rs', 'patch_gfx_rs',
+              'patch_game_android_rs', 'patch_save_rs', 'patch_dns_srv',
+          ]:
+              fn = getattr(mod, name, None)
+              if fn is None:
+                  continue
+              try:
+                  fn(up)
+                  print(f'  [PASS] {name}')
+              except Exception as e:
+                  print(f'  [FAIL] {name}: {e}')
+          EOF
