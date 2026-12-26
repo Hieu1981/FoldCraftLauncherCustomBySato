@@ -21,17 +21,21 @@ jobs:
           echo "Upstream HEAD: $(git -C /tmp/hz-up rev-parse --short HEAD) ($(git -C /tmp/hz-up log -1 --format=%cs))"
           echo "MocLG HEAD:    $(git -C /tmp/hz-and rev-parse --short HEAD) ($(git -C /tmp/hz-and log -1 --format=%cs))"
 
-      - name: Check Android patch compatibility against Horizon 26.4.1
+      - name: Inspect Android delta and patch anchors for 26.4.1
         run: |
           python3 - << 'EOF'
-          import pathlib, sys
+          import pathlib, shutil, importlib.util
+
           up = pathlib.Path('/tmp/hz-up')
           and_root = pathlib.Path('/tmp/hz-and')
-          patch_script = pathlib.Path('.github/scripts/patch_horizon.py').read_text(encoding='utf-8')
 
-          # Copy android-only dirs into upstream for dry inspection
-          import shutil
-          for rel in ['android', 'crates/horizon-client/src/android', 'crates/horizon-client/src/android_main.rs']:
+          # Copy all Android-only files including game/android.rs
+          for rel in [
+              'android',
+              'crates/horizon-client/src/android',
+              'crates/horizon-client/src/android_main.rs',
+              'crates/horizon-client/src/game/android.rs',
+          ]:
               src = and_root / rel
               dst = up / rel
               if src.is_dir():
@@ -39,59 +43,29 @@ jobs:
                       shutil.rmtree(dst)
                   shutil.copytree(src, dst)
               elif src.is_file():
+                  dst.parent.mkdir(parents=True, exist_ok=True)
                   shutil.copy2(src, dst)
 
-          # Check which target files in patch_horizon.py exist in 26.4.1
-          targets = [
-              'crates/horizon-client/src/android/mod.rs',
-              'crates/horizon-client/src/android/jni.rs',
-              'crates/horizon-client/src/android/install.rs',
-              'crates/horizon-client/src/android/launcher.rs',
-              'crates/horizon-client-render/src/audio.rs',
-              'crates/horizon-client-render/src/gfx.rs',
-              'crates/horizon-client/src/game/android.rs',
-              'crates/horizon-client/src/save.rs',
-              'crates/horizon-protocol/src/resolver/dns.rs',
-          ]
-          print('=== Target Files in Horizon 26.4.1 ===')
-          for t in targets:
-              p = up / t
-              print(f"  [{'OK' if p.exists() else 'MISSING'}] {t}")
+          print('=== save.rs lock lines (26.4.1) ===')
+          save_txt = (up / 'crates/horizon-client/src/save.rs').read_text(encoding='utf-8').splitlines()
+          for i, line in enumerate(save_txt, 1):
+              if 'try_lock' in line or 'already open' in line or 'session.lock' in line:
+                  start = max(0, i - 3)
+                  end = min(len(save_txt), i + 4)
+                  print(f'--- lines {start+1}-{end} ---')
+                  for j in range(start, end):
+                      print(f'{j+1}: {save_txt[j]}')
 
-          # Check key anchors in upstream files that weren't copied from MocLG
-          print('\n=== Key Patch Anchor Checks ===')
-          checks = [
-              ('crates/horizon-client-render/src/gfx.rs', 'fn '),
-              ('crates/horizon-client/src/save.rs', 'try_lock(&file)'),
-              ('crates/horizon-protocol/src/resolver/dns.rs', 'pub(super) fn system_name_servers() -> Vec<SocketAddr>'),
-              ('crates/horizon-client/src/client_lib.rs', 'android'),
-              ('crates/horizon-client/Cargo.toml', 'horizon-client-render'),
-              ('crates/horizon-client-render/src/audio.rs', 'pub fn '),
-          ]
-          for rel, needle in checks:
-              p = up / rel
-              if not p.exists():
-                  print(f'  [MISSING FILE] {rel}')
-              else:
-                  found = needle in p.read_text(encoding='utf-8')
-                  print(f"  [{'FOUND' if found else 'CHANGED'}] {rel} :: {needle!r}")
+          print('\n=== audio.rs output/stream lines (26.4.1) ===')
+          aud_txt = (up / 'crates/horizon-client-render/src/audio.rs').read_text(encoding='utf-8').splitlines()
+          for i, line in enumerate(aud_txt, 1):
+              if any(k in line for k in ['pub struct ', 'fn open', 'cpal', 'OutputStream', 'target_opened', 'fn spawn', 'Mixer']):
+                  print(f'{i}: {line}')
 
-          # Check Cargo workspace version & supported MC version
-          for rel in ['Cargo.toml', 'crates/horizon-protocol/src/lib.rs', 'crates/horizon-client/Cargo.toml']:
-              p = up / rel
-              if p.exists():
-                  txt = p.read_text(encoding='utf-8')
-                  for line in txt.splitlines():
-                      if '26.4' in line or '26.3' in line or 'version =' in line:
-                          print(f'  [{rel}] {line.strip()}')
-                          break
-
-          # Try running patch_horizon.py on each function independently
-          import importlib.util
+          print('\n=== Dry-Run patch_horizon.py Functions ===')
           spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
           mod = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(mod)
-          print('\n=== Dry-Run patch_horizon.py Functions ===')
           for name in [
               'patch_mod_rs', 'patch_jni_rs', 'patch_audio_rs',
               'patch_install_rs', 'patch_launcher_rs', 'patch_gfx_rs',
