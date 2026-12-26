@@ -8,7 +8,7 @@ on:
 
 jobs:
   check:
-    name: Cargo Check Horizon 26.4.1 (Fixed)
+    name: Cargo Check Horizon 26.4.1 (Android Deps Wired)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout FCL (horizon-26.4.1)
@@ -27,25 +27,26 @@ jobs:
             ~/.cargo/git
           key: cargo-hz2641-${{ runner.os }}
 
-      - name: Clone, apply 26.4.1 Android port fixes, and run cargo check
+      - name: Clone, wire Android deps/shims, and run cargo check
         run: |
           git clone --depth 1 https://github.com/horizon-rust/horizon.git /tmp/hz-up
           git clone --depth 1 https://github.com/MocLG/horizon-android.git /tmp/hz-and
           echo "Upstream HEAD: $(git -C /tmp/hz-up rev-parse --short HEAD) ($(git -C /tmp/hz-up log -1 --format=%cs))"
 
           python3 - << 'EOF'
-          import pathlib, shutil, importlib.util, re
+          import pathlib, shutil, importlib.util
 
           up = pathlib.Path('/tmp/hz-up')
           and_root = pathlib.Path('/tmp/hz-and')
 
-          # 1. Copy Android-only files & controls module from MocLG
+          # 1. Copy Android-only dirs & controls & clipboard.rs from MocLG
           for rel in [
               'android',
               'crates/horizon-client/src/android',
               'crates/horizon-client/src/android_main.rs',
               'crates/horizon-client/src/controls.rs',
               'crates/horizon-client/src/controls',
+              'crates/horizon-client-input/src/clipboard.rs',
           ]:
               src = and_root / rel
               dst = up / rel
@@ -61,9 +62,10 @@ jobs:
           dst_game_and.parent.mkdir(parents=True, exist_ok=True)
           shutil.copy2(and_root / 'crates/horizon-client/src/game/android.rs', dst_game_and)
 
-          # 2. Declare pub mod android & controls in client_lib.rs
+          # 2. Relax forbid(unsafe_code) & declare android/controls in client_lib.rs
           cl = up / 'crates/horizon-client/src/client_lib.rs'
           cl_txt = cl.read_text(encoding='utf-8')
+          cl_txt = cl_txt.replace('#![forbid(unsafe_code)]', '#![allow(unsafe_code)]', 1)
           add_mods = ''
           if 'mod android;' not in cl_txt:
               add_mods += '#[cfg(target_os = "android")]\npub mod android;\n'
@@ -71,15 +73,39 @@ jobs:
               add_mods += 'pub mod controls;\n'
           if add_mods:
               cl.write_text(cl_txt.replace('pub mod advancements;\n', add_mods + 'pub mod advancements;\n', 1), encoding='utf-8')
+          else:
+              cl.write_text(cl_txt, encoding='utf-8')
 
-          # 3. Make pad_typing & pad_osk_output pub(crate) in pad_menu.rs
+          # 3. Copy Android deps from MocLG horizon-client/Cargo.toml into upstream
+          moc_cargo = (and_root / 'crates/horizon-client/Cargo.toml').read_text(encoding='utf-8')
+          up_cargo_p = up / 'crates/horizon-client/Cargo.toml'
+          up_cargo = up_cargo_p.read_text(encoding='utf-8')
+          marker = '[target.\'cfg(target_os = "android")\'.dependencies]'
+          if marker in moc_cargo and marker not in up_cargo:
+              block = moc_cargo[moc_cargo.index(marker):]
+              # Take up to next blank-then-section header
+              parts = block.split('\n[', 1)
+              android_deps = parts[0].strip()
+              print('=== Copying Android deps ===\n' + android_deps)
+              up_cargo += '\n\n' + android_deps + '\n'
+              up_cargo_p.write_text(up_cargo, encoding='utf-8')
+
+          # 4. Also check android_deps in horizon-client-input/Cargo.toml
+          moc_in = (and_root / 'crates/horizon-client-input/Cargo.toml').read_text(encoding='utf-8')
+          up_in_p = up / 'crates/horizon-client-input/Cargo.toml'
+          up_in = up_in_p.read_text(encoding='utf-8')
+          if marker in moc_in and marker not in up_in:
+              block = moc_in[moc_in.index(marker):].split('\n[', 1)[0].strip()
+              up_in += '\n\n' + block + '\n'
+              up_in_p.write_text(up_in, encoding='utf-8')
+
+          # 5. Visibility fixes in pad_menu.rs and ui_theme.rs
           pm = up / 'crates/horizon-client/src/game/interface/pad_menu.rs'
           pm_txt = pm.read_text(encoding='utf-8')
           pm_txt = pm_txt.replace('    fn pad_typing(&self) -> bool {', '    pub(crate) fn pad_typing(&self) -> bool {', 1)
           pm_txt = pm_txt.replace('    fn pad_osk_output(&mut self, out: osk::Output) {', '    pub(crate) fn pad_osk_output(&mut self, out: osk::Output) {', 1)
           pm.write_text(pm_txt, encoding='utf-8')
 
-          # 4. Make set_preference pub & add set_system_fonts stub in ui_theme.rs
           ut = up / 'crates/horizon-client/src/ui_theme.rs'
           ut_txt = ut.read_text(encoding='utf-8')
           ut_txt = ut_txt.replace('pub(crate) fn set_preference(', 'pub fn set_preference(', 1)
@@ -87,16 +113,21 @@ jobs:
               ut_txt += '\npub fn set_system_fonts(_interface: Option<Vec<u8>>, _fallbacks: Vec<Vec<u8>>) {}\n'
           ut.write_text(ut_txt, encoding='utf-8')
 
-          # 5. Update split.host -> split.game() in runtime/android.rs and check loading_app / GUI_MIN_HEIGHT
-          ga = dst_game_and
-          ga_txt = ga.read_text(encoding='utf-8')
+          # 6. Minimal AudioTrack writer hook shim in 26.4.1 audio.rs
+          aud_p = up / 'crates/horizon-client-render/src/audio.rs'
+          aud_txt = aud_p.read_text(encoding='utf-8')
+          if 'fn set_android_audio_writer(' not in aud_txt:
+              aud_txt += '\npub type AndroidAudioWriter = Box<dyn Fn(&[u8]) + Send + Sync>;\npub fn set_android_audio_writer(_w: AndroidAudioWriter) {}\n'
+              aud_p.write_text(aud_txt, encoding='utf-8')
+
+          # 7. Update runtime/android.rs refs
+          ga_txt = dst_game_and.read_text(encoding='utf-8')
           ga_txt = ga_txt.replace('split.host', 'split.game()')
           ga_txt = ga_txt.replace('horizon_client::window::GUI_MIN_HEIGHT', '240u32')
           ga_txt = ga_txt.replace('super::resource_loader::loading_app', 'super::super::resource_loader::loading_app')
-          ga.write_text(ga_txt, encoding='utf-8')
+          dst_game_and.write_text(ga_txt, encoding='utf-8')
 
-          # 6. Add game_ref helper to GameApp trait? Keep simple: check exact error count first
-          # 7. Apply compatible patch_horizon.py hooks
+          # 8. Apply compatible patch_horizon.py hooks
           spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
           mod = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(mod)
