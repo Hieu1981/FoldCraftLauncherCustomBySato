@@ -2407,8 +2407,9 @@ class FclBridgeRepository(private val context: Context) {
             verSetting?.controller?.takeIf { it.isNotBlank() } ?: currentGlobalSetting().controller
         }.getOrNull()
         val targetMcVer = getHorizonGameVersion(targetVerId)
-        val versionResourcesFile = File(activityContext.filesDir, "horizon/.local/horizon-client/$targetMcVer/horizon-resources.json")
-        val needsPrepare = horizonMcDir != null && !versionResourcesFile.isFile &&
+        val versionResourcesFile = File(activityContext.filesDir, "horizon-$targetMcVer/.local/horizon-client/$targetMcVer/horizon-resources.json")
+        val legacyVersionResourcesFile = File(activityContext.filesDir, "horizon/.local/horizon-client/$targetMcVer/horizon-resources.json")
+        val needsPrepare = horizonMcDir != null && !versionResourcesFile.isFile && !legacyVersionResourcesFile.isFile &&
             !(targetMcVer == "26.3" && preparedMarker.exists())
         val loadingDialog = runCatching {
             val ctx = activityContext
@@ -2528,17 +2529,26 @@ class FclBridgeRepository(private val context: Context) {
                             manifestDst.writeBytes(jsonBytes)
                         }
                     }
-                    val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
+                    val manifestDst = File(activityContext.filesDir, "horizon-$targetMcVer/.local/minecraft/$targetMcVer/manifest.json")
+                    val legacyManifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
                     val jsonFile = File(dstVer, "$targetMcVer.json")
-                    val jsonBytes = if (jsonFile.isFile) {
-                        jsonFile.readBytes()
-                    } else if (targetMcVer == "26.3") {
-                        val mojangJsonUrl = "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json"
-                        val b = java.net.URL(mojangJsonUrl).openStream().use { it.readBytes() }
+                    val knownMojangUrl = when (targetMcVer) {
+                        "26.3" -> "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json"
+                        "26.4.1" -> "https://piston-meta.mojang.com/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json"
+                        else -> null
+                    }
+                    val jsonBytes = if (knownMojangUrl != null) {
+                        val b = runCatching {
+                            java.net.URL(knownMojangUrl).openStream().use { it.readBytes() }
+                        }.getOrNull() ?: if (jsonFile.isFile) jsonFile.readBytes() else return@runCatching
                         jsonFile.writeBytes(b)
                         manifestDst.parentFile?.mkdirs()
                         manifestDst.writeBytes(b)
+                        legacyManifestDst.parentFile?.mkdirs()
+                        legacyManifestDst.writeBytes(b)
                         b
+                    } else if (jsonFile.isFile) {
+                        jsonFile.readBytes()
                     } else {
                         return@runCatching
                     }
