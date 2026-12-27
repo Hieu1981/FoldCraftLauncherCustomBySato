@@ -387,28 +387,27 @@ jobs:
               raise
           finally:
               tmp_ga.unlink(missing_ok=True)
-          # Add lightweight one-shot diagnostics so horizon-latest.log confirms FCL input receipt & ready state
+          # Android runs inside a single private app sandbox; flock/OFD locks on session.lock can
+          # spuriously fail or self-conflict between world creation and the integrated server thread.
+          sl_p = up / 'crates/horizon-world/src/session_lock.rs'
+          sl_txt = sl_p.read_text(encoding='utf-8')
+          old_not_linux = '#[cfg(not(target_os = "linux"))]\nfn try_lock('
+          assert old_not_linux in sl_txt, 'session_lock.rs try_lock anchor not found'
+          sl_txt = sl_txt.replace(
+              old_not_linux,
+              '#[cfg(target_os = "android")]\nfn try_lock(_file: &fs::File) -> std::result::Result<(), fs::TryLockError> {\n    Ok(())\n}\n#[cfg(target_os = "android")]\nfn unlock(_file: &fs::File) -> std::io::Result<()> {\n    Ok(())\n}\n#[cfg(not(any(target_os = "linux", target_os = "android")))]\nfn try_lock(',
+              1,
+          )
+          sl_txt = sl_txt.replace(
+              '#[cfg(not(target_os = "linux"))]\nfn unlock(',
+              '#[cfg(not(any(target_os = "linux", target_os = "android")))]\nfn unlock(',
+              1,
+          )
+          sl_p.write_text(sl_txt, encoding='utf-8')
+          print('[FIX OK] session_lock.rs Android sandbox lock bypass applied')
+
           jni_p = up / 'crates/horizon-client/src/android/jni.rs'
           assert jni_p.is_file(), 'jni.rs missing'
-          jt = jni_p.read_text(encoding='utf-8')
-          old_push = 'fn push_fcl_input(ev: FclInputEvent) {'
-          assert old_push in jt, 'push_fcl_input(ev: FclInputEvent) not found in jni.rs'
-          jt = jt.replace(
-              old_push,
-              old_push + '\n    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n    if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log::info!("Horizon: push_fcl_input called"); }',
-              1,
-          )
-          jni_p.write_text(jt, encoding='utf-8')
-          ga_d = dst_game_and.read_text(encoding='utf-8')
-          old_take = '        let events = jni::take_fcl_inputs();\n        if events.is_empty() {'
-          assert old_take in ga_d, 'take_fcl_inputs anchor not found in game/runtime/android.rs'
-          ga_d = ga_d.replace(
-              old_take,
-              '        let events = jni::take_fcl_inputs();\n        static TICK_M: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n        if TICK_M.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 { log::info!("Horizon: apply_fcl_inputs tick events={} ready={}", events.len(), ready(&mut self.app).is_some()); }\n        if !events.is_empty() {\n            static M: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n            if M.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log::info!("Horizon: apply_fcl_inputs drained {} events, ready={}", events.len(), ready(&mut self.app).is_some()); }\n        }\n        if events.is_empty() {',
-              1,
-          )
-          dst_game_and.write_text(ga_d, encoding='utf-8')
-          print('[DIAG OK] push_fcl_input + apply_fcl_inputs diagnostics injected')
 
           # Rebind all HorizonActivity JNI native methods to the LIVE android_main engine instance.
           # When HorizonActivity loads a plugin .so via System.load (app ClassLoader) and NativeActivity

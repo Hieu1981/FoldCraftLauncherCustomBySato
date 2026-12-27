@@ -43,7 +43,7 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '                }\n'
         '            }\n'
         '            if !is_art_null && let Some(p) = CRASH_PATH.get() {\n'
-        '                let fd = libc::open(p.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);\n'
+        '                let fd = libc::open(p.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND, 0o644);\n'
         '                if fd >= 0 {\n'
         '                    let mut buf = [0u8; 512];\n'
         '                    let fname = if has_dl && !dl.dli_fname.is_null() {\n'
