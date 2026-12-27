@@ -272,6 +272,28 @@ jobs:
               encoding='utf-8',
           )
 
+          # 3b. Patch 26.4.1 horizon-prepare/src/java.rs to prefer HORIZON_JAVA / HORIZON_JAVAC (read-only nativeLibraryDir)
+          hp_java = up / 'crates/horizon-prepare/src/java.rs'
+          if hp_java.is_file():
+              hj_txt = hp_java.read_text(encoding='utf-8')
+              if 'HORIZON_JAVA' not in hj_txt:
+                  anchor = '    if let Some(home) = std::env::var_os("JAVA_HOME")'
+                  patch = (
+                      '    if let Some(java) = std::env::var_os("HORIZON_JAVA").filter(|j| !j.is_empty()) {\n'
+                      '        let java = PathBuf::from(java);\n'
+                      '        let javac = std::env::var_os("HORIZON_JAVAC")\n'
+                      '            .filter(|j| !j.is_empty())\n'
+                      '            .map_or_else(|| java.with_file_name("javac"), PathBuf::from);\n'
+                      '        candidates.push((javac, java, "HORIZON_JAVA"));\n'
+                      '    }\n'
+                  )
+                  if anchor in hj_txt:
+                      hj_txt = hj_txt.replace(anchor, patch + anchor, 1)
+                      hp_java.write_text(hj_txt, encoding='utf-8')
+                      print('[OK] Patched horizon-prepare/src/java.rs with HORIZON_JAVA/HORIZON_JAVAC!')
+                  else:
+                      print('[WARN] JAVA_HOME anchor not found in horizon-prepare/src/java.rs')
+
           rl_p = up / 'crates/horizon-client/src/game/runtime/resource_loader.rs'
           rl_txt = rl_p.read_text(encoding='utf-8')
           if 'fn loading_app(' not in rl_txt:
