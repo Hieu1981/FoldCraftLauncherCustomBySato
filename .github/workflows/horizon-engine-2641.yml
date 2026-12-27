@@ -403,7 +403,7 @@ jobs:
           (wrap / 'Cargo.toml').write_text(
               '[package]\nname = "horizon-android-cdylib"\nversion = "0.1.0"\nedition = "2024"\n\n'
               '[lib]\nname = "horizon_android"\ncrate-type = ["cdylib"]\n\n'
-              '[dependencies]\nhorizon-client = { path = "../horizon-client", default-features = false, features = ["system-allocator"] }\n'
+              '[dependencies]\nhorizon-client = { path = "../horizon-client", default-features = false, features = ["system-allocator", "horizon-extras"] }\n'
               'winit = { version = "0.30.13", features = ["android-native-activity"] }\n',
               encoding='utf-8',
           )
