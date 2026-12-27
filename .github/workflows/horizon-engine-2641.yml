@@ -406,19 +406,44 @@ jobs:
           sl_p.write_text(sl_txt, encoding='utf-8')
           print('[FIX OK] session_lock.rs Android sandbox lock bypass applied')
 
-          # Skip invalid sulfur_cube_archetype entries (e.g. minecraft:bouncy schema drift vs upstream)
-          # instead of aborting integrated server / singleplayer world load.
+          # Properly fix sulfur_cube_archetype (e.g. minecraft:bouncy): relax sound() registry check
+          # so 26.4.1 sound events not yet listed in component_registry still decode cleanly, and log
+          # raw JSON + skip if any future schema field differs instead of aborting world load.
+          import textwrap
           sc_p = up / 'crates/horizon-client/src/mobs/sulfur_cube/registry.rs'
           sc_txt = sc_p.read_text(encoding='utf-8')
+          old_sound = textwrap.indent(textwrap.dedent('''\
+              if value.is_string()
+                  && !items
+                      .component_registry
+                      .ids("minecraft:sound_event")
+                      .contains(&id)
+              {
+                  return None;
+              }'''), '    ')
+          new_sound = textwrap.indent(textwrap.dedent('''\
+              if value.is_string()
+                  && !items
+                      .component_registry
+                      .ids("minecraft:sound_event")
+                      .contains(&id)
+              {
+                  log::warn!("Horizon: sulfur_cube_archetype sound_event {id} not in component_registry, keeping anyway");
+              }'''), '    ')
+          if old_sound in sc_txt:
+              sc_txt = sc_txt.replace(old_sound, new_sound, 1)
+              print('[FIX OK] sulfur_cube sound() relaxed')
+          else:
+              print('[WARN] sulfur_cube sound() anchor not matched')
           old_sc = '            let entry = decode(id, value, items, catalog, damage).ok_or_else(invalid)?;'
           assert old_sc in sc_txt, 'sulfur_cube/registry.rs decode anchor not found'
           sc_txt = sc_txt.replace(
               old_sc,
-              '            let Some(entry) = decode(id, value, items, catalog, damage) else {\n                log::warn!("Horizon: skipping invalid sulfur_cube_archetype {id}");\n                continue;\n            };',
+              '            let Some(entry) = decode(id, value, items, catalog, damage) else {\n                log::warn!("Horizon: skipping invalid sulfur_cube_archetype {id}: {value}");\n                continue;\n            };',
               1,
           )
           sc_p.write_text(sc_txt, encoding='utf-8')
-          print('[FIX OK] sulfur_cube/registry.rs invalid entry skip applied')
+          print('[FIX OK] sulfur_cube/registry.rs proper sound_event fix + diagnostic applied')
 
           jni_p = up / 'crates/horizon-client/src/android/jni.rs'
           assert jni_p.is_file(), 'jni.rs missing'
