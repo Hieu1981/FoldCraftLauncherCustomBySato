@@ -87,6 +87,8 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '        let bt = std::backtrace::Backtrace::force_capture();\n'
         '        let msg = format!("PANIC: {info}\\n{bt}");\n'
         '        let _ = std::fs::write(&crash_file, &msg);\n'
+        '        let _ = std::fs::write("/storage/emulated/0/FCL/log/horizon-panic.txt", &msg);\n'
+        '        log::error!("{msg}");\n'
         '        prev_hook(info);\n'
         '    }));\n'
         '    let backend_file = paths.data.join("fcl_horizon_backend.txt");\n'

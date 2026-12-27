@@ -406,6 +406,20 @@ jobs:
           sl_p.write_text(sl_txt, encoding='utf-8')
           print('[FIX OK] session_lock.rs Android sandbox lock bypass applied')
 
+          # Skip invalid sulfur_cube_archetype entries (e.g. minecraft:bouncy schema drift vs upstream)
+          # instead of aborting integrated server / singleplayer world load.
+          sc_p = up / 'crates/horizon-client/src/mobs/sulfur_cube/registry.rs'
+          sc_txt = sc_p.read_text(encoding='utf-8')
+          old_sc = '            let entry = decode(id, value, items, catalog, damage).ok_or_else(invalid)?;'
+          assert old_sc in sc_txt, 'sulfur_cube/registry.rs decode anchor not found'
+          sc_txt = sc_txt.replace(
+              old_sc,
+              '            let Some(entry) = decode(id, value, items, catalog, damage) else {\n                log::warn!("Horizon: skipping invalid sulfur_cube_archetype {id}");\n                continue;\n            };',
+              1,
+          )
+          sc_p.write_text(sc_txt, encoding='utf-8')
+          print('[FIX OK] sulfur_cube/registry.rs invalid entry skip applied')
+
           jni_p = up / 'crates/horizon-client/src/android/jni.rs'
           assert jni_p.is_file(), 'jni.rs missing'
 
