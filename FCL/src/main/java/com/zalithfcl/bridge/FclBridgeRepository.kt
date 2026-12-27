@@ -460,8 +460,8 @@ class FclBridgeRepository(private val context: Context) {
                     } else null
                 } else null
                 AccountSummary(
-                    id = acc.identifier ?: acc.username,
-                    username = acc.username,
+                    id = acc.identifier ?: acc.character ?: acc.username,
+                    username = acc.character?.takeIf { it.isNotBlank() } ?: acc.username.orEmpty(),
                     typeLabel = when (acc) {
                         is MicrosoftAccount -> "Microsoft"
                         is OfflineAccount -> "Offline"
