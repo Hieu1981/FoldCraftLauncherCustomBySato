@@ -1076,7 +1076,7 @@ private fun VersionSettingsView(
                                     val saved = copyUriToDir(uri, dir)
                                     if (saved != null) {
                                         val modId = repository.readHorizonModId(java.io.File(dir, saved))
-                                        if (modId != null) repository.setHorizonModEnabled(modId, true)
+                                        if (modId != null) repository.setHorizonModEnabled(modId, true, versionId)
                                         hzInstalledTick++
                                         android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã cài & bật $saved vào horizon-mods", "Installed & enabled $saved in horizon-mods"), android.widget.Toast.LENGTH_SHORT).show()
                                     } else {
@@ -1245,7 +1245,7 @@ private fun VersionSettingsView(
                                             if (isModFolder) repository.readHorizonModId(file) else null
                                         }
                                         val modStates = remember(hzInstalledTick, isModFolder) {
-                                            if (isModFolder) repository.readHorizonModStates() else emptyMap()
+                                            if (isModFolder) repository.readHorizonModStates(versionId) else emptyMap()
                                         }
                                         val modEnabled = modId != null && (modStates[modId] ?: false)
                                         val match = remember(file.name, hzManageFolder, hzItems) {
@@ -1286,7 +1286,7 @@ private fun VersionSettingsView(
                                                 Switch(
                                                     checked = modEnabled,
                                                     onCheckedChange = { checked ->
-                                                        repository.setHorizonModEnabled(modId, checked)
+                                                        repository.setHorizonModEnabled(modId, checked, versionId)
                                                         hzInstalledTick++
                                                     }
                                                 )

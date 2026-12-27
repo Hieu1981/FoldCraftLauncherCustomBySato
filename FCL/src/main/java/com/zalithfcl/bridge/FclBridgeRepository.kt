@@ -2245,8 +2245,22 @@ class FclBridgeRepository(private val context: Context) {
         return hmodFile.nameWithoutExtension.substringBeforeLast("-").takeIf { it.isNotBlank() }
     }
 
-    fun readHorizonModStates(): Map<String, Boolean> {
-        val cfg = File(context.filesDir, "game/horizon-mods.txt")
+    private fun horizonModsConfigFile(gameDir: File, versionId: String?): File {
+        if (versionId.isNullOrBlank()) return File(gameDir, "horizon-mods.txt")
+        val safe = versionId.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val perVer = File(gameDir, "horizon-mods-$safe.txt")
+        if (!perVer.isFile) {
+            val shared = File(gameDir, "horizon-mods.txt")
+            if (shared.isFile) {
+                runCatching { shared.copyTo(perVer, overwrite = false) }
+            }
+        }
+        return perVer
+    }
+
+    fun readHorizonModStates(versionId: String? = null): Map<String, Boolean> {
+        val gameDir = File(context.filesDir, "game")
+        val cfg = horizonModsConfigFile(gameDir, versionId)
         if (!cfg.isFile) return emptyMap()
         val map = linkedMapOf<String, Boolean>()
         runCatching {
@@ -2262,12 +2276,12 @@ class FclBridgeRepository(private val context: Context) {
         return map
     }
 
-    fun setHorizonModEnabled(modId: String, enabled: Boolean) {
+    fun setHorizonModEnabled(modId: String, enabled: Boolean, versionId: String? = null) {
         val id = modId.trim()
         if (id.isEmpty()) return
         runCatching {
             val gameDir = File(context.filesDir, "game").apply { mkdirs() }
-            val cfg = File(gameDir, "horizon-mods.txt")
+            val cfg = horizonModsConfigFile(gameDir, versionId)
             val lines = if (cfg.isFile) cfg.readLines().toMutableList() else mutableListOf()
             val prefix = "mod.$id:"
             val idx = lines.indexOfFirst { it.trim().startsWith(prefix) }
@@ -2277,11 +2291,11 @@ class FclBridgeRepository(private val context: Context) {
         }
     }
 
-    private fun syncHorizonModsTxt(gameDir: File) {
+    private fun syncHorizonModsTxt(gameDir: File, versionId: String? = null) {
         runCatching {
             val modsDir = File(gameDir, "horizon-mods")
             if (!modsDir.isDirectory) return
-            val states = readHorizonModStates().toMutableMap()
+            val states = readHorizonModStates(versionId).toMutableMap()
             var changed = false
             modsDir.listFiles()
                 ?.filter { (it.isFile && it.name.endsWith(".hmod", ignoreCase = true)) || it.isDirectory }
@@ -2292,17 +2306,27 @@ class FclBridgeRepository(private val context: Context) {
                         changed = true
                     }
                 }
-            if (changed) {
-                val cfg = File(gameDir, "horizon-mods.txt")
-                val existing = if (cfg.isFile) cfg.readLines().toMutableList() else mutableListOf()
+            val perVerCfg = horizonModsConfigFile(gameDir, versionId)
+            val activeCfg = File(gameDir, "horizon-mods.txt")
+            if (changed || !perVerCfg.isFile) {
+                val perVerLines = if (perVerCfg.isFile) perVerCfg.readLines().toMutableList() else mutableListOf()
                 for ((id, en) in states) {
                     val prefix = "mod.$id:"
-                    val idx = existing.indexOfFirst { it.trim().startsWith(prefix) }
+                    val idx = perVerLines.indexOfFirst { it.trim().startsWith(prefix) }
                     val line = "$prefix$en"
-                    if (idx >= 0) existing[idx] = line else existing.add(line)
+                    if (idx >= 0) perVerLines[idx] = line else perVerLines.add(line)
                 }
-                cfg.writeText(existing.joinToString("\n") + "\n")
+                perVerCfg.writeText(perVerLines.joinToString("\n") + "\n")
             }
+            // Write the active selected version's mod states into the file Horizon Rust reads at startup
+            val activeLines = if (perVerCfg.isFile) perVerCfg.readLines().toMutableList() else mutableListOf()
+            for ((id, en) in states) {
+                val prefix = "mod.$id:"
+                val idx = activeLines.indexOfFirst { it.trim().startsWith(prefix) }
+                val line = "$prefix$en"
+                if (idx >= 0) activeLines[idx] = line else activeLines.add(line)
+            }
+            activeCfg.writeText(activeLines.joinToString("\n") + "\n")
         }
     }
 
@@ -2397,7 +2421,7 @@ class FclBridgeRepository(private val context: Context) {
                 for (sub in listOf("saves", "resourcepacks", "shaderpacks", "screenshots")) {
                     linkSharedSubdir(horizonGameDir, sharedDir, sub)
                 }
-                syncHorizonModsTxt(horizonGameDir)
+                syncHorizonModsTxt(horizonGameDir, targetVerId)
             }
         }
         val selectedAcc = Accounts.getSelectedAccount()
