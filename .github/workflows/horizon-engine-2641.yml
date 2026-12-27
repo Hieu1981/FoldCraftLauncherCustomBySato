@@ -355,7 +355,7 @@ jobs:
           ga_txt = ga_txt.replace('split.game().error.take()', 'split.game().error.take().map(|e| e.into())')
           dst_game_and.write_text(ga_txt, encoding='utf-8')
 
-          # 4. Apply FCL hooks (controls, DNS SRV, etc.)
+          # 4. Apply ALL FCL hooks (controls, DNS SRV, etc.)
           spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
           mod = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(mod)
@@ -365,6 +365,18 @@ jobs:
                   print(f'[PATCH OK] {name}')
               except Exception as e:
                   print(f'[PATCH SKIP] {name}: {e}')
+          # Run patch_game_android_rs against game/runtime/android.rs via temporary path alias
+          tmp_ga = up / 'crates/horizon-client/src/game/android.rs'
+          shutil.copy2(dst_game_and, tmp_ga)
+          try:
+              mod.patch_game_android_rs(up)
+              shutil.copy2(tmp_ga, dst_game_and)
+              print('[PATCH OK] patch_game_android_rs (FCL controls wired!)')
+          except Exception as e:
+              print(f'[PATCH FAIL] patch_game_android_rs: {e}')
+              raise
+          finally:
+              tmp_ga.unlink(missing_ok=True)
 
           shell_rs = up / 'crates/horizon-client/src/android/shell.rs'
           if shell_rs.is_file():
