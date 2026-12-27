@@ -300,6 +300,11 @@ public class HorizonActivity extends NativeActivity {
                     activePluginSo = pluginSo;
                 }
             }
+            java.io.File serverJar = new java.io.File(getFilesDir(), "launcher/server-jars/" + activeMcVersion + ".jar");
+            if (serverJar.isFile()) {
+                android.system.Os.setenv("HORIZON_SERVER_JAR", serverJar.getAbsolutePath(), true);
+                android.util.Log.i("HorizonActivity", "Exported HORIZON_SERVER_JAR=" + serverJar.getAbsolutePath());
+            }
             if (activePluginSo != null) {
                 final String resolvedSo = activePluginSo;
                 final ClassLoader parent = super.getClassLoader();

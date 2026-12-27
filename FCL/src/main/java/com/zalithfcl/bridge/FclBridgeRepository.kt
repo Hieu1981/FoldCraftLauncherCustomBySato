@@ -2556,6 +2556,24 @@ class FclBridgeRepository(private val context: Context) {
                     val dstLibs = File(horizonMcDir, "libraries")
                     dstLibs.mkdirs()
                     val manifestObj = org.json.JSONObject(String(jsonBytes, Charsets.UTF_8))
+                    val serverUrl = manifestObj.optJSONObject("downloads")?.optJSONObject("server")?.optString("url").orEmpty()
+                    if (serverUrl.isNotBlank()) {
+                        val serverJarFile = File(activityContext.filesDir, "launcher/server-jars/$targetMcVer.jar")
+                        if (!serverJarFile.isFile || serverJarFile.length() < 1024L) {
+                            serverJarFile.parentFile?.mkdirs()
+                            runCatching {
+                                val tmp = File(serverJarFile.parentFile, "$targetMcVer.jar.tmp")
+                                java.net.URL(serverUrl).openStream().use { input ->
+                                    tmp.outputStream().use { output -> input.copyTo(output) }
+                                }
+                                if (tmp.length() > 1024L) {
+                                    tmp.renameTo(serverJarFile)
+                                } else {
+                                    tmp.delete()
+                                }
+                            }
+                        }
+                    }
                     val libsArr = manifestObj.optJSONArray("libraries")
                     if (libsArr != null) {
                         for (i in 0 until libsArr.length()) {
