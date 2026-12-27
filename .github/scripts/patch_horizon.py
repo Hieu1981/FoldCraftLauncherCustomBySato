@@ -156,6 +156,9 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '    if offline_cape.is_file() {\n'
         '        unsafe { std::env::set_var("HORIZON_OFFLINE_CAPE", &offline_cape) };\n'
         '    }\n'
+        '    if std::env::var_os("HORIZON_FLAT_DRAWS").is_none() {\n'
+        '        unsafe { std::env::set_var("HORIZON_FLAT_DRAWS", "0") };\n'
+        '    }\n'
         '    horizon_client_render::audio::set_android_audio_writer(Box::new(|b| jni::audio_write(b)));'
     )
     assert target in src, "target not found in mod.rs"
@@ -852,16 +855,21 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                     }
                 }
                 jni::FclInputEvent::LookDelta { dx, dy } => {
-                    static LOOK_LOG: std::sync::atomic::AtomicU32 =
-                        std::sync::atomic::AtomicU32::new(0);
-                    let in_game = self.in_game();
-                    if LOOK_LOG.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 {
-                        log::info!("Horizon: FCL LookDelta dx={dx:.2} dy={dy:.2} in_game={in_game}");
-                    }
-                    if in_game
+                    if self.in_game()
                         && let Some(game) = ready(&mut self.app)
                     {
-                        game.mouse.add_motion(f64::from(dx), f64::from(dy));
+                        let sens = f64::from(game.settings.sensitivity).clamp(0.0, 1.0);
+                        let ss = sens * 0.6 + 0.2;
+                        let factor = ss * ss * ss * 8.0;
+                        let mut xo = f64::from(dx) * factor;
+                        let mut yo = f64::from(dy) * factor;
+                        if game.settings.invert_x {
+                            xo = -xo;
+                        }
+                        if game.settings.invert_y {
+                            yo = -yo;
+                        }
+                        game.look_turn(xo, yo);
                     }
                 }
                 jni::FclInputEvent::Char { ch } => {
