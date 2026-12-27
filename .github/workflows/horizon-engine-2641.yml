@@ -544,6 +544,8 @@ jobs:
 
           mkdir -p /tmp/plugin/lib/arm64-v8a
           cp /tmp/hz-target/aarch64-linux-android/release/libhorizon_android.so /tmp/plugin/lib/arm64-v8a/
+          "$TOOLCHAIN/llvm-nm" -C -n --defined-only /tmp/plugin/lib/arm64-v8a/libhorizon_android.so | gzip -9 > /tmp/horizon-2641-syms.txt.gz || true
+          ls -lh /tmp/horizon-2641-syms.txt.gz || true
           "$TOOLCHAIN/llvm-strip" --strip-unneeded /tmp/plugin/lib/arm64-v8a/libhorizon_android.so
           ls -lh /tmp/plugin/lib/arm64-v8a/libhorizon_android.so
 
@@ -606,3 +608,11 @@ jobs:
         with:
           name: horizon-engine-26.4.1-arm64-v8a
           path: /tmp/horizon-engine-26.4.1-arm64-v8a.apk
+
+      - name: Upload Symbol Table Artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-2641-syms
+          path: /tmp/horizon-2641-syms.txt.gz
+          if-no-files-found: ignore
