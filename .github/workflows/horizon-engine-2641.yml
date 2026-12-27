@@ -189,7 +189,7 @@ jobs:
               '        let internal = app.internal_data_path().unwrap_or_else(|| PathBuf::from("."));\n'
               '        let shared = app.external_data_path().unwrap_or_else(|| internal.join("shared"));\n'
               '        let data = internal.join("launcher");\n'
-              '        let root = internal.join("horizon");\n'
+              '        let root = internal.join("horizon-26.4.1");\n'
               '        let home = internal.join("game");\n'
               '        let cache = internal.join("cache");\n'
               '        let jre = internal.join("runtimes").join("jre-25");\n'
@@ -201,7 +201,7 @@ jobs:
               '        Self { data, root, home, shared, cache, jre, libs }\n'
               '    }\n'
               '    pub fn resources(&self) -> PathBuf {\n'
-              '        self.root.join(".local/horizon-client").join("26.4.1")\n'
+              '        self.root.join(".local/horizon-client").join(horizon_core::VANILLA_VERSION)\n'
               '    }\n'
               '    pub fn prepared(&self) -> bool {\n'
               '        self.resources().join("horizon-resources.json").is_file()\n'
@@ -243,12 +243,16 @@ jobs:
               '        inputs: Default::default(),\n'
               '        output: None,\n'
               '    };\n'
-              '    log("Preparing Horizon 26.4.1 resources (this takes a few minutes)...".into());\n'
+              '    log(format!("Preparing Horizon {} resources...", horizon_core::VANILLA_VERSION));\n'
               '    horizon_prepare::prepare(&options, &|line| log(line.into()))?;\n'
               '    if let Err(e) = horizon_prepare::sounds(&paths.root, Some(&mc_dir), &|line| log(line.into())) {\n'
               '        log(format!("Sounds skipped: {e}"));\n'
               '    }\n'
-              '    let _ = std::fs::write(paths.root.join(".local/prepared-26.4.1"), "26.4.1");\n'
+              '    if !paths.prepared() {\n'
+              '        let base = paths.root.join(".local/horizon-client");\n'
+              '        return Err(format!("Prepare finished but {} missing (check {})", paths.resources().display(), base.display()));\n'
+              '    }\n'
+              '    let _ = std::fs::write(paths.root.join(".local/prepared-26.4.1"), horizon_core::VANILLA_VERSION);\n'
               '    log("Ready".into());\n'
               '    Ok(())\n'
               '}\n'
@@ -268,7 +272,7 @@ jobs:
               '    }\n'
               '    Ok(args)\n'
               '}\n'
-              'pub fn minecraft(_paths: &Paths) -> Option<String> { Some("26.4.1".into()) }\n',
+              'pub fn minecraft(_paths: &Paths) -> Option<String> { Some(horizon_core::VANILLA_VERSION.into()) }\n',
               encoding='utf-8',
           )
 
