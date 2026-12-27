@@ -2406,8 +2406,10 @@ class FclBridgeRepository(private val context: Context) {
             val verSetting = if (vid.isNotBlank()) runCatching { repo.getVersionSetting(vid) }.getOrNull() else null
             verSetting?.controller?.takeIf { it.isNotBlank() } ?: currentGlobalSetting().controller
         }.getOrNull()
-        val needsPrepare = horizonMcDir != null && !preparedMarker.exists()
         val targetMcVer = getHorizonGameVersion(targetVerId)
+        val versionResourcesFile = File(activityContext.filesDir, "horizon/.local/horizon-client/$targetMcVer/horizon-resources.json")
+        val needsPrepare = horizonMcDir != null && !versionResourcesFile.isFile &&
+            !(targetMcVer == "26.3" && preparedMarker.exists())
         val loadingDialog = runCatching {
             val ctx = activityContext
             val box = android.widget.LinearLayout(ctx).apply {
@@ -2504,26 +2506,42 @@ class FclBridgeRepository(private val context: Context) {
             }
             if (needsPrepare && horizonMcDir != null) {
                 runCatching {
-                    val dstVer = File(horizonMcDir, "versions/26.3")
+                    val dstVer = File(horizonMcDir, "versions/$targetMcVer")
                     dstVer.mkdirs()
                     if (fcl263 != null) {
                         val fclBase = repo.baseDirectory
                         val srcVer = repo.getVersionRoot(fcl263.id)
                         File(srcVer, "${fcl263.id}.jar").takeIf { it.exists() }
-                            ?.copyTo(File(dstVer, "26.3.jar"), overwrite = true)
+                            ?.copyTo(File(dstVer, "$targetMcVer.jar"), overwrite = true)
                         val srcLibs = File(fclBase, "libraries")
                         val dstLibs = File(horizonMcDir, "libraries")
                         if (srcLibs.exists() && !dstLibs.exists()) srcLibs.copyRecursively(dstLibs, overwrite = false)
                         val srcAssets = File(fclBase, "assets")
                         val dstAssets = File(horizonMcDir, "assets")
                         if (srcAssets.exists() && !dstAssets.exists()) srcAssets.copyRecursively(dstAssets, overwrite = false)
+                        val localJson = File(srcVer, "${fcl263.id}.json").takeIf { it.exists() }
+                        if (localJson != null) {
+                            val jsonBytes = localJson.readBytes()
+                            File(dstVer, "$targetMcVer.json").writeBytes(jsonBytes)
+                            val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
+                            manifestDst.parentFile?.mkdirs()
+                            manifestDst.writeBytes(jsonBytes)
+                        }
                     }
-                    val mojangJsonUrl = "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json"
-                    val jsonBytes = java.net.URL(mojangJsonUrl).openStream().use { it.readBytes() }
-                    File(dstVer, "26.3.json").writeBytes(jsonBytes)
-                    val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/26.3/manifest.json")
-                    manifestDst.parentFile?.mkdirs()
-                    manifestDst.writeBytes(jsonBytes)
+                    val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
+                    val jsonFile = File(dstVer, "$targetMcVer.json")
+                    val jsonBytes = if (jsonFile.isFile) {
+                        jsonFile.readBytes()
+                    } else if (targetMcVer == "26.3") {
+                        val mojangJsonUrl = "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json"
+                        val b = java.net.URL(mojangJsonUrl).openStream().use { it.readBytes() }
+                        jsonFile.writeBytes(b)
+                        manifestDst.parentFile?.mkdirs()
+                        manifestDst.writeBytes(b)
+                        b
+                    } else {
+                        return@runCatching
+                    }
 
                     val dstLibs = File(horizonMcDir, "libraries")
                     dstLibs.mkdirs()
