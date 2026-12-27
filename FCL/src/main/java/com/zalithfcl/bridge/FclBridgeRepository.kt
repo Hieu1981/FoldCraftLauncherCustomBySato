@@ -2532,11 +2532,11 @@ class FclBridgeRepository(private val context: Context) {
                     val manifestDst = File(activityContext.filesDir, "horizon-$targetMcVer/.local/minecraft/$targetMcVer/manifest.json")
                     val legacyManifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
                     val jsonFile = File(dstVer, "$targetMcVer.json")
-                    val knownMojangUrl = when (targetMcVer) {
-                        "26.3" -> "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json"
-                        "26.4.1" -> "https://piston-meta.mojang.com/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json"
-                        else -> null
-                    }
+                    val knownMojangUrl = com.zalithfcl.horizon.HorizonEngineManager
+                        .findEntryForVersion(activityContext, targetMcVer)
+                        ?.manifestUrl
+                        ?.takeIf { it.isNotBlank() }
+                        ?: com.zalithfcl.horizon.HorizonEngineManager.resolveMojangManifestUrl(targetMcVer)
                     val jsonBytes = if (knownMojangUrl != null) {
                         val b = runCatching {
                             java.net.URL(knownMojangUrl).openStream().use { it.readBytes() }

@@ -6,6 +6,7 @@
       "engineVersion": "26.3-builtin",
       "packageName": "builtin",
       "apkUrl": "",
+      "manifestUrl": "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json",
       "sizeMb": 0,
       "sha256": ""
     },
@@ -14,7 +15,8 @@
       "engineVersion": "26.4.1-alpha.1",
       "packageName": "com.tungsten.fcl.horizon.v26_4_1",
       "apkUrl": "https://github.com/Hieu1981/FoldCraftLauncherCustomBySato/releases/download/horizon-engine-26.4.1/horizon-engine-26.4.1-arm64-v8a.apk",
-      "sizeMb": 48,
+      "manifestUrl": "https://piston-meta.mojang.com/v1/packages/2e78ccd27d8b41f8450ba452a9d47689ee544578/26.4.1.json",
+      "sizeMb": 55,
       "sha256": ""
     }
   ]

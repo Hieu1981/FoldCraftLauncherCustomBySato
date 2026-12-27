@@ -24,7 +24,8 @@ data class HorizonEngineEntry(
     val packageName: String,
     val apkUrl: String,
     val sizeMb: Int,
-    val sha256: String = ""
+    val sha256: String = "",
+    val manifestUrl: String = ""
 ) {
     val isBuiltin: Boolean get() = packageName == "builtin"
 }
@@ -39,6 +40,8 @@ data class HorizonEngineEntry(
 object HorizonEngineManager {
     private const val REGISTRY_URL =
         "https://raw.githubusercontent.com/Hieu1981/FoldCraftLauncherCustomBySato/horizon-26.4.1/horizon-engines.json"
+    private const val MOJANG_MANIFEST_V2_URL =
+        "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
     private const val CACHE_FILE = "horizon-engines-cache.json"
     private const val PLUGIN_PACKAGE_PREFIX = "com.tungsten.fcl.horizon."
 
@@ -88,6 +91,28 @@ object HorizonEngineManager {
         }
     }
 
+    fun resolveMojangManifestUrl(gameVersion: String): String? = runCatching {
+        val conn = (URL(MOJANG_MANIFEST_V2_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            requestMethod = "GET"
+        }
+        if (conn.responseCode !in 200..299) {
+            conn.disconnect()
+            return@runCatching null
+        }
+        val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        conn.disconnect()
+        val versions = JSONObject(text).optJSONArray("versions") ?: return@runCatching null
+        for (i in 0 until versions.length()) {
+            val v = versions.optJSONObject(i) ?: continue
+            if (v.optString("id") == gameVersion) {
+                return@runCatching v.optString("url").takeIf { it.isNotBlank() }
+            }
+        }
+        null
+    }.getOrNull()
+
     private fun parseRegistry(jsonText: String): List<HorizonEngineEntry>? = runCatching {
         val root = JSONObject(jsonText)
         val arr = root.optJSONArray("engines") ?: return null
@@ -103,7 +128,8 @@ object HorizonEngineManager {
                     packageName = obj.optString("packageName", ""),
                     apkUrl = obj.optString("apkUrl", ""),
                     sizeMb = obj.optInt("sizeMb", 0),
-                    sha256 = obj.optString("sha256", "")
+                    sha256 = obj.optString("sha256", ""),
+                    manifestUrl = obj.optString("manifestUrl", "")
                 )
             )
         }
