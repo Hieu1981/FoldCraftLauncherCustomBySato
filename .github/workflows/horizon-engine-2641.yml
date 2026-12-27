@@ -410,6 +410,62 @@ jobs:
           dst_game_and.write_text(ga_d, encoding='utf-8')
           print('[DIAG OK] push_fcl_input + apply_fcl_inputs diagnostics injected')
 
+          # Rebind all HorizonActivity JNI native methods to the LIVE android_main engine instance.
+          # When HorizonActivity loads a plugin .so via System.load (app ClassLoader) and NativeActivity
+          # dlopens it via pluginClassLoader (separate linker namespace), Android creates TWO separate
+          # instances in memory: nativeFcl* pushes to instance #1's empty/unlogged FCL_INPUTS while
+          # android_main reads instance #2's FCL_INPUTS (audioWrite worked because Rust->Java ran from #2).
+          import textwrap
+          reg_fn = textwrap.dedent('''
+          pub fn register_all_natives() {
+              let context = ndk_context::android_context();
+              let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast()) };
+              let mut activity_raw = ACTIVITY.load(std::sync::atomic::Ordering::Relaxed) as jni::sys::jobject;
+              if activity_raw.is_null() {
+                  activity_raw = context.context().cast();
+              }
+              if activity_raw.is_null() {
+                  log::warn!("Horizon: register_all_natives skipped: activity is null");
+                  return;
+              }
+              let res = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+                  let activity = unsafe { env.as_cast_raw::<JObject<'static>>(&activity_raw) }?;
+                  let cls = env.get_object_class(&*activity)?;
+                  let methods = unsafe {
+                      [
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeText"), jni_str!("(Ljava/lang/String;)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeText as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeKey"), jni_str!("(I)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeKey as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeKeyboard"), jni_str!("(Z)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeKeyboard as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativePicked"), jni_str!("(Ljava/lang/String;Ljava/lang/String;)V"), Java_com_lukagejak_horizon_HorizonActivity_nativePicked as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeGyro"), jni_str!("(FF)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeGyro as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeFclKey"), jni_str!("(IZ)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeFclKey as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeFclMouseButton"), jni_str!("(IZ)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeFclMouseButton as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeFclScroll"), jni_str!("(F)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeFclScroll as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeFclCursorPos"), jni_str!("(FF)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeFclCursorPos as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeFclLookDelta"), jni_str!("(FF)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeFclLookDelta as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeFclChar"), jni_str!("(C)V"), Java_com_lukagejak_horizon_HorizonActivity_nativeFclChar as *mut std::ffi::c_void),
+                          jni::NativeMethod::from_raw_parts(jni_str!("nativeFclGetFps"), jni_str!("()I"), Java_com_lukagejak_horizon_HorizonActivity_nativeFclGetFps as *mut std::ffi::c_void),
+                      ]
+                  };
+                  unsafe { env.register_native_methods(&cls, &methods)? };
+                  Ok(())
+              });
+              match res {
+                  Ok(()) => log::info!("Horizon: register_all_natives OK (bound to live android_main instance)"),
+                  Err(e) => log::warn!("Horizon: register_all_natives FAILED: {e}"),
+              }
+          }
+          ''')
+          jt = jni_p.read_text(encoding='utf-8')
+          jni_p.write_text(jt + '\n' + reg_fn, encoding='utf-8')
+          mod_p = up / 'crates/horizon-client/src/android/mod.rs'
+          mod_txt = mod_p.read_text(encoding='utf-8')
+          anchor_audio = '    horizon_client_render::audio::set_android_audio_writer(Box::new(|b| jni::audio_write(b)));'
+          assert anchor_audio in mod_txt, 'set_android_audio_writer anchor not found in android/mod.rs'
+          mod_txt = mod_txt.replace(anchor_audio, anchor_audio + '\n    jni::register_all_natives();', 1)
+          mod_p.write_text(mod_txt, encoding='utf-8')
+          print('[FIX OK] register_all_natives wired into android/mod.rs + jni.rs')
+
           shell_rs = up / 'crates/horizon-client/src/android/shell.rs'
           if shell_rs.is_file():
               shell_rs.write_text(shell_rs.read_text(encoding='utf-8').replace('crate::game::android::AndroidGame', 'crate::game::AndroidGame'), encoding='utf-8')
