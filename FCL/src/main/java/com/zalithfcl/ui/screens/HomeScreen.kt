@@ -443,29 +443,14 @@ private fun DockedActionMenu(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val mcVer = selectedVersionSummary?.gameVersion?.takeIf { it.isNotBlank() }
-                            if (mcVer != null) {
-                                Text(
-                                    text = "$mcVer ·",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
+                        val mcVer = selectedVersionSummary?.gameVersion?.takeIf { it.isNotBlank() }
+                        if (mcVer != null) {
                             Text(
-                                text = rendererLabel,
+                                text = mcVer,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .clickable(onClick = onPickRenderer)
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
