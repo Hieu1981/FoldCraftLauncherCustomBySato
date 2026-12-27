@@ -353,6 +353,16 @@ jobs:
           ga_txt = ga_txt.replace('split.game().error.take()', 'split.game().error.take().map(|e| e.into())')
           dst_game_and.write_text(ga_txt, encoding='utf-8')
 
+          # Normalize 26.4.1 audio.rs type annotation so patch_audio_rs matches cleanly
+          aud_rs = up / 'crates/horizon-client-render/src/audio.rs'
+          aud_rs_txt = aud_rs.read_text(encoding='utf-8')
+          aud_rs_txt = aud_rs_txt.replace(
+              '        let (stream, live): (Option<Stream>, bool) = match opened {',
+              '        let (stream, live) = match opened {',
+              1,
+          )
+          aud_rs.write_text(aud_rs_txt, encoding='utf-8')
+
           # 4. Apply ALL FCL hooks (controls, DNS SRV, etc.)
           spec = importlib.util.spec_from_file_location('patch_horizon', '.github/scripts/patch_horizon.py')
           mod = importlib.util.module_from_spec(spec)
@@ -363,6 +373,8 @@ jobs:
                   print(f'[PATCH OK] {name}')
               except Exception as e:
                   print(f'[PATCH SKIP] {name}: {e}')
+                  if name == 'patch_audio_rs':
+                      raise
           # Run patch_game_android_rs against game/runtime/android.rs via temporary path alias
           tmp_ga = up / 'crates/horizon-client/src/game/android.rs'
           shutil.copy2(dst_game_and, tmp_ga)
