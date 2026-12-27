@@ -63,8 +63,29 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '                } else { std::borrow::Cow::Borrowed("?") };\n'
         '                let lr_off = if has_lr { lr.saturating_sub(dl_lr.dli_fbase as usize) } else { 0 };\n'
         '                let addr = if !info.is_null() { (*info).si_addr() as usize } else { 0 };\n'
-        '                let s = format!("NATIVE CRASH sig={sig} pc=0x{pc:x} addr=0x{addr:x} lib={fname}+0x{off:x} ({sname}) | lr=0x{lr:x} lr_lib={lr_fname}+0x{lr_off:x} ({lr_sname})\\n");\n'
-        '                let mut buf = [0u8; 1024];\n'
+        '                let mut s = format!("NATIVE CRASH sig={sig} pc=0x{pc:x} addr=0x{addr:x} lib={fname}+0x{off:x} ({sname}) | lr=0x{lr:x} lr_lib={lr_fname}+0x{lr_off:x} ({lr_sname})\\n");\n'
+        '                #[cfg(target_arch = "aarch64")]\n'
+        '                if !uctx.is_null() {\n'
+        '                    let mut fp = (*(uctx as *const libc::ucontext_t)).uc_mcontext.regs[29] as usize;\n'
+        '                    for i in 0..10usize {\n'
+        '                        if fp == 0 || (fp & 7) != 0 { break; }\n'
+        '                        let next_fp = *(fp as *const usize);\n'
+        '                        let ret = *((fp + 8) as *const usize);\n'
+        '                        if ret == 0 { break; }\n'
+        '                        let mut dlf: libc::Dl_info = std::mem::zeroed();\n'
+        '                        if libc::dladdr(ret as *const libc::c_void, &mut dlf) != 0 {\n'
+        '                            let ffn = if !dlf.dli_fname.is_null() { std::ffi::CStr::from_ptr(dlf.dli_fname).to_string_lossy() } else { std::borrow::Cow::Borrowed("?") };\n'
+        '                            let fsn = if !dlf.dli_sname.is_null() { std::ffi::CStr::from_ptr(dlf.dli_sname).to_string_lossy() } else { std::borrow::Cow::Borrowed("?") };\n'
+        '                            let foff = ret.saturating_sub(dlf.dli_fbase as usize);\n'
+        '                            s.push_str(&format!("  #{i} 0x{ret:x} {ffn}+0x{foff:x} ({fsn})\\n"));\n'
+        '                        } else {\n'
+        '                            s.push_str(&format!("  #{i} 0x{ret:x} ?\\n"));\n'
+        '                        }\n'
+        '                        if next_fp <= fp || next_fp.saturating_sub(fp) > 0x100000 { break; }\n'
+        '                        fp = next_fp;\n'
+        '                    }\n'
+        '                }\n'
+        '                let mut buf = [0u8; 2048];\n'
         '                let n = s.len().min(buf.len());\n'
         '                buf[..n].copy_from_slice(&s.as_bytes()[..n]);\n'
         '                if let Some(p) = CRASH_PATH.get() {\n'
@@ -831,17 +852,16 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                     }
                 }
                 jni::FclInputEvent::LookDelta { dx, dy } => {
-                    if self.in_game()
+                    static LOOK_LOG: std::sync::atomic::AtomicU32 =
+                        std::sync::atomic::AtomicU32::new(0);
+                    let in_game = self.in_game();
+                    if LOOK_LOG.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 {
+                        log::info!("Horizon: FCL LookDelta dx={dx:.2} dy={dy:.2} in_game={in_game}");
+                    }
+                    if in_game
                         && let Some(game) = ready(&mut self.app)
                     {
-                        game.mouse.on_move(
-                            0.0,
-                            0.0,
-                            f64::from(dx),
-                            f64::from(dy),
-                            true,
-                            true,
-                        );
+                        game.mouse.add_motion(f64::from(dx), f64::from(dy));
                     }
                 }
                 jni::FclInputEvent::Char { ch } => {
