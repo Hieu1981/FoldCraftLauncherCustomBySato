@@ -389,21 +389,26 @@ jobs:
               tmp_ga.unlink(missing_ok=True)
           # Add lightweight one-shot diagnostics so horizon-latest.log confirms FCL input receipt & ready state
           jni_p = up / 'crates/horizon-client/src/android/jni.rs'
-          if jni_p.is_file():
-              jt = jni_p.read_text(encoding='utf-8')
-              jt = jt.replace(
-                  'fn push_fcl_input(event: FclInputEvent) {',
-                  'fn push_fcl_input(event: FclInputEvent) {\n    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n    if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log::info!("Horizon: push_fcl_input called"); }',
-                  1,
-              )
-              jni_p.write_text(jt, encoding='utf-8')
+          assert jni_p.is_file(), 'jni.rs missing'
+          jt = jni_p.read_text(encoding='utf-8')
+          old_push = 'fn push_fcl_input(ev: FclInputEvent) {'
+          assert old_push in jt, 'push_fcl_input(ev: FclInputEvent) not found in jni.rs'
+          jt = jt.replace(
+              old_push,
+              old_push + '\n    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n    if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log::info!("Horizon: push_fcl_input called"); }',
+              1,
+          )
+          jni_p.write_text(jt, encoding='utf-8')
           ga_d = dst_game_and.read_text(encoding='utf-8')
+          old_take = '        let events = jni::take_fcl_inputs();\n        if events.is_empty() {'
+          assert old_take in ga_d, 'take_fcl_inputs anchor not found in game/runtime/android.rs'
           ga_d = ga_d.replace(
-              '        let events = jni::take_fcl_inputs();\n        if events.is_empty() {',
-              '        let events = jni::take_fcl_inputs();\n        if !events.is_empty() {\n            static M: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n            if M.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log::info!("Horizon: apply_fcl_inputs drained {} events, ready={}", events.len(), ready(&mut self.app).is_some()); }\n        }\n        if events.is_empty() {',
+              old_take,
+              '        let events = jni::take_fcl_inputs();\n        static TICK_M: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n        if TICK_M.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 { log::info!("Horizon: apply_fcl_inputs tick events={} ready={}", events.len(), ready(&mut self.app).is_some()); }\n        if !events.is_empty() {\n            static M: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n            if M.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log::info!("Horizon: apply_fcl_inputs drained {} events, ready={}", events.len(), ready(&mut self.app).is_some()); }\n        }\n        if events.is_empty() {',
               1,
           )
           dst_game_and.write_text(ga_d, encoding='utf-8')
+          print('[DIAG OK] push_fcl_input + apply_fcl_inputs diagnostics injected')
 
           shell_rs = up / 'crates/horizon-client/src/android/shell.rs'
           if shell_rs.is_file():
