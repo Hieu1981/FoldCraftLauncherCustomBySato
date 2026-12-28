@@ -910,7 +910,9 @@ public class HorizonActivity extends NativeActivity {
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo info) {
-            info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            // Do not set TYPE_TEXT_FLAG_NO_SUGGESTIONS: Vietnamese Telex IMEs (Gboard, Laban Key,
+            // Samsung/OriginOS keyboards) rely on composition & word context to apply tone marks.
+            info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
             info.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
                     | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                     | EditorInfo.IME_ACTION_DONE;
@@ -919,30 +921,99 @@ public class HorizonActivity extends NativeActivity {
     }
 
     static final class Connection extends BaseInputConnection {
+        private static final int MAX_BUFFER = 256;
+        private final StringBuilder buffer = new StringBuilder();
         private String composing = "";
 
         Connection(View view) {
             super(view, false);
         }
 
+        private void appendToBuffer(String s) {
+            if (s.isEmpty()) {
+                return;
+            }
+            buffer.append(s);
+            if (buffer.length() > MAX_BUFFER) {
+                int drop = buffer.length() - MAX_BUFFER;
+                if (drop < buffer.length() && Character.isLowSurrogate(buffer.charAt(drop))) {
+                    drop++;
+                }
+                buffer.delete(0, drop);
+            }
+        }
+
+        private void deleteFromBuffer(int charCount) {
+            int remove = Math.min(charCount, buffer.length());
+            if (remove > 0) {
+                buffer.delete(buffer.length() - remove, buffer.length());
+            }
+        }
+
+        private void deleteCodePointsFromBuffer(int codePoints) {
+            int pos = buffer.length();
+            int left = codePoints;
+            while (left > 0 && pos > 0) {
+                pos = Character.offsetByCodePoints(buffer, pos, -1);
+                left--;
+            }
+            if (pos < buffer.length()) {
+                buffer.delete(pos, buffer.length());
+            }
+        }
+
         private void replaceComposing(String text) {
             int same = 0;
-            while (same < composing.length() && same < text.length()
-                    && composing.charAt(same) == text.charAt(same)) {
-                same++;
+            int max = Math.min(composing.length(), text.length());
+            while (same < max) {
+                int cp1 = composing.codePointAt(same);
+                int cp2 = text.codePointAt(same);
+                if (cp1 != cp2) {
+                    break;
+                }
+                same += Character.charCount(cp1);
             }
-            for (int i = composing.codePointCount(same, composing.length()); i > 0; i--) {
-                nativeKey(1);
+            int delChars = composing.length() - same;
+            int delCodePoints = composing.codePointCount(same, composing.length());
+            if (delChars > 0) {
+                deleteFromBuffer(delChars);
+                for (int i = 0; i < delCodePoints; i++) {
+                    nativeKey(1);
+                }
             }
             if (same < text.length()) {
-                nativeText(text.substring(same));
+                String added = text.substring(same);
+                appendToBuffer(added);
+                nativeText(added);
             }
             composing = text;
         }
 
         @Override
+        public CharSequence getTextBeforeCursor(int n, int flags) {
+            if (n <= 0 || buffer.length() == 0) {
+                return "";
+            }
+            int start = Math.max(0, buffer.length() - n);
+            if (start > 0 && Character.isLowSurrogate(buffer.charAt(start))) {
+                start--;
+            }
+            return buffer.substring(start);
+        }
+
+        @Override
+        public CharSequence getTextAfterCursor(int n, int flags) {
+            return "";
+        }
+
+        @Override
         public boolean setComposingText(CharSequence text, int position) {
-            replaceComposing(text.toString());
+            replaceComposing(text != null ? text.toString() : "");
+            return true;
+        }
+
+        @Override
+        public boolean setComposingRegion(int start, int end) {
             return true;
         }
 
@@ -954,18 +1025,34 @@ public class HorizonActivity extends NativeActivity {
 
         @Override
         public boolean commitText(CharSequence text, int position) {
-            replaceComposing(text.toString());
+            replaceComposing(text != null ? text.toString() : "");
             composing = "";
             return true;
         }
 
         @Override
         public boolean deleteSurroundingText(int before, int after) {
-            if (!composing.isEmpty()) {
-                composing = "";
+            composing = "";
+            if (before > 0) {
+                int actualStart = Math.max(0, buffer.length() - before);
+                int codePoints = buffer.codePointCount(actualStart, buffer.length());
+                deleteFromBuffer(before);
+                int sendCount = codePoints > 0 ? codePoints : before;
+                for (int i = 0; i < sendCount; i++) {
+                    nativeKey(1);
+                }
             }
-            for (int i = 0; i < before; i++) {
-                nativeKey(1);
+            return true;
+        }
+
+        @Override
+        public boolean deleteSurroundingTextInCodePoints(int before, int after) {
+            composing = "";
+            if (before > 0) {
+                deleteCodePointsFromBuffer(before);
+                for (int i = 0; i < before; i++) {
+                    nativeKey(1);
+                }
             }
             return true;
         }
@@ -978,17 +1065,21 @@ public class HorizonActivity extends NativeActivity {
             switch (event.getKeyCode()) {
                 case KeyEvent.KEYCODE_DEL:
                     composing = "";
+                    deleteCodePointsFromBuffer(1);
                     nativeKey(1);
                     break;
                 case KeyEvent.KEYCODE_ENTER:
                 case KeyEvent.KEYCODE_NUMPAD_ENTER:
                     composing = "";
+                    buffer.setLength(0);
                     nativeKey(2);
                     break;
                 default:
                     int c = event.getUnicodeChar();
                     if (c != 0) {
-                        nativeText(new String(Character.toChars(c)));
+                        String s = new String(Character.toChars(c));
+                        appendToBuffer(s);
+                        nativeText(s);
                     }
             }
             return true;
@@ -997,6 +1088,7 @@ public class HorizonActivity extends NativeActivity {
         @Override
         public boolean performEditorAction(int action) {
             composing = "";
+            buffer.setLength(0);
             nativeKey(2);
             return true;
         }
