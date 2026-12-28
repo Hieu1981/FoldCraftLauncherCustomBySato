@@ -822,7 +822,7 @@ fun ZalithMainScreen(
                             missingHorizonPlugin = null
                             horizonPluginError = null
                             if (isPluginUpdate) {
-                                repository.launchHorizon(context, horizonBackend, selectedVersion)
+                                repository.launchHorizon(context, repository.getHorizonGraphicsBackend(), selectedVersion)
                             }
                         }
                     ) { Text(if (isPluginUpdate) tr("Chạy ngay", "Launch anyway") else tr("Hủy", "Cancel")) }
