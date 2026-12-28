@@ -1643,7 +1643,7 @@ class FclBridgeRepository(private val context: Context) {
                             val obj = el.asJsonObject
                             val name = obj.get("name")?.asString.orEmpty()
                             val dl = obj.get("browser_download_url")?.asString.orEmpty()
-                            if (name.endsWith(".apk", true)) {
+                            if (name.endsWith(".apk", true) && !name.startsWith("horizon-engine", true)) {
                                 if (name.contains("arm64", true) || apkUrl == null) apkUrl = dl
                             }
                         }
