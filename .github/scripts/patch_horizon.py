@@ -42,20 +42,64 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '                    }\n'
         '                }\n'
         '            }\n'
-        '            if !is_art_null && let Some(p) = CRASH_PATH.get() {\n'
-        '                let fd = libc::open(p.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);\n'
-        '                if fd >= 0 {\n'
-        '                    let mut buf = [0u8; 512];\n'
-        '                    let fname = if has_dl && !dl.dli_fname.is_null() {\n'
-        '                        std::ffi::CStr::from_ptr(dl.dli_fname).to_string_lossy()\n'
-        '                    } else { std::borrow::Cow::Borrowed("?") };\n'
-        '                    let off = if has_dl { pc.saturating_sub(dl.dli_fbase as usize) } else { 0 };\n'
-        '                    let addr = if !info.is_null() { (*info).si_addr() as usize } else { 0 };\n'
-        '                    let s = format!("NATIVE CRASH sig={sig} pc=0x{pc:x} addr=0x{addr:x} lib={fname}+0x{off:x}\\n");\n'
-        '                    let n = s.len().min(buf.len());\n'
-        '                    buf[..n].copy_from_slice(&s.as_bytes()[..n]);\n'
-        '                    libc::write(fd, buf.as_ptr().cast(), n);\n'
-        '                    libc::close(fd);\n'
+        '            if !is_art_null {\n'
+        '                let lr: usize = if !uctx.is_null() {\n'
+        '                    (*(uctx as *const libc::ucontext_t)).uc_mcontext.regs[30] as usize\n'
+        '                } else { 0 };\n'
+        '                let mut dl_lr: libc::Dl_info = std::mem::zeroed();\n'
+        '                let has_lr = lr != 0 && libc::dladdr(lr as *const libc::c_void, &mut dl_lr) != 0;\n'
+        '                let fname = if has_dl && !dl.dli_fname.is_null() {\n'
+        '                    std::ffi::CStr::from_ptr(dl.dli_fname).to_string_lossy()\n'
+        '                } else { std::borrow::Cow::Borrowed("?") };\n'
+        '                let sname = if has_dl && !dl.dli_sname.is_null() {\n'
+        '                    std::ffi::CStr::from_ptr(dl.dli_sname).to_string_lossy()\n'
+        '                } else { std::borrow::Cow::Borrowed("?") };\n'
+        '                let off = if has_dl { pc.saturating_sub(dl.dli_fbase as usize) } else { 0 };\n'
+        '                let lr_fname = if has_lr && !dl_lr.dli_fname.is_null() {\n'
+        '                    std::ffi::CStr::from_ptr(dl_lr.dli_fname).to_string_lossy()\n'
+        '                } else { std::borrow::Cow::Borrowed("?") };\n'
+        '                let lr_sname = if has_lr && !dl_lr.dli_sname.is_null() {\n'
+        '                    std::ffi::CStr::from_ptr(dl_lr.dli_sname).to_string_lossy()\n'
+        '                } else { std::borrow::Cow::Borrowed("?") };\n'
+        '                let lr_off = if has_lr { lr.saturating_sub(dl_lr.dli_fbase as usize) } else { 0 };\n'
+        '                let addr = if !info.is_null() { (*info).si_addr() as usize } else { 0 };\n'
+        '                let mut s = format!("NATIVE CRASH sig={sig} pc=0x{pc:x} addr=0x{addr:x} lib={fname}+0x{off:x} ({sname}) | lr=0x{lr:x} lr_lib={lr_fname}+0x{lr_off:x} ({lr_sname})\\n");\n'
+        '                #[cfg(target_arch = "aarch64")]\n'
+        '                if !uctx.is_null() {\n'
+        '                    let mut fp = (*(uctx as *const libc::ucontext_t)).uc_mcontext.regs[29] as usize;\n'
+        '                    for i in 0..10usize {\n'
+        '                        if fp == 0 || (fp & 7) != 0 { break; }\n'
+        '                        let next_fp = *(fp as *const usize);\n'
+        '                        let ret = *((fp + 8) as *const usize);\n'
+        '                        if ret == 0 { break; }\n'
+        '                        let mut dlf: libc::Dl_info = std::mem::zeroed();\n'
+        '                        if libc::dladdr(ret as *const libc::c_void, &mut dlf) != 0 {\n'
+        '                            let ffn = if !dlf.dli_fname.is_null() { std::ffi::CStr::from_ptr(dlf.dli_fname).to_string_lossy() } else { std::borrow::Cow::Borrowed("?") };\n'
+        '                            let fsn = if !dlf.dli_sname.is_null() { std::ffi::CStr::from_ptr(dlf.dli_sname).to_string_lossy() } else { std::borrow::Cow::Borrowed("?") };\n'
+        '                            let foff = ret.saturating_sub(dlf.dli_fbase as usize);\n'
+        '                            s.push_str(&format!("  #{i} 0x{ret:x} {ffn}+0x{foff:x} ({fsn})\\n"));\n'
+        '                        } else {\n'
+        '                            s.push_str(&format!("  #{i} 0x{ret:x} ?\\n"));\n'
+        '                        }\n'
+        '                        if next_fp <= fp || next_fp.saturating_sub(fp) > 0x100000 { break; }\n'
+        '                        fp = next_fp;\n'
+        '                    }\n'
+        '                }\n'
+        '                let mut buf = [0u8; 2048];\n'
+        '                let n = s.len().min(buf.len());\n'
+        '                buf[..n].copy_from_slice(&s.as_bytes()[..n]);\n'
+        '                if let Some(p) = CRASH_PATH.get() {\n'
+        '                    let fd = libc::open(p.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND, 0o644);\n'
+        '                    if fd >= 0 {\n'
+        '                        libc::write(fd, buf.as_ptr().cast(), n);\n'
+        '                        libc::close(fd);\n'
+        '                    }\n'
+        '                }\n'
+        '                let pub_path = c"/storage/emulated/0/FCL/log/horizon-panic.txt";\n'
+        '                let fd2 = libc::open(pub_path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND, 0o644);\n'
+        '                if fd2 >= 0 {\n'
+        '                    libc::write(fd2, buf.as_ptr().cast(), n);\n'
+        '                    libc::close(fd2);\n'
         '                }\n'
         '            }\n'
         '            let old = if sig == libc::SIGSEGV { &raw const OLD_SIGSEGV } else { &raw const OLD_SIGABRT };\n'
@@ -87,6 +131,8 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '        let bt = std::backtrace::Backtrace::force_capture();\n'
         '        let msg = format!("PANIC: {info}\\n{bt}");\n'
         '        let _ = std::fs::write(&crash_file, &msg);\n'
+        '        let _ = std::fs::write("/storage/emulated/0/FCL/log/horizon-panic.txt", &msg);\n'
+        '        log::error!("{msg}");\n'
         '        prev_hook(info);\n'
         '    }));\n'
         '    let backend_file = paths.data.join("fcl_horizon_backend.txt");\n'
@@ -109,6 +155,9 @@ def patch_mod_rs(root: pathlib.Path) -> None:
         '    let offline_cape = paths.data.join("fcl_offline_cape.png");\n'
         '    if offline_cape.is_file() {\n'
         '        unsafe { std::env::set_var("HORIZON_OFFLINE_CAPE", &offline_cape) };\n'
+        '    }\n'
+        '    if std::env::var_os("HORIZON_FLAT_DRAWS").is_none() {\n'
+        '        unsafe { std::env::set_var("HORIZON_FLAT_DRAWS", "0") };\n'
         '    }\n'
         '    horizon_client_render::audio::set_android_audio_writer(Box::new(|b| jni::audio_write(b)));'
     )
@@ -822,14 +871,18 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                     if self.in_game()
                         && let Some(game) = ready(&mut self.app)
                     {
-                        game.mouse.on_move(
-                            0.0,
-                            0.0,
-                            f64::from(dx),
-                            f64::from(dy),
-                            true,
-                            true,
-                        );
+                        let sens = f64::from(game.settings.sensitivity).clamp(0.0, 1.0);
+                        let ss = sens * 0.6 + 0.2;
+                        let factor = ss * ss * ss * 8.0;
+                        let mut xo = f64::from(dx) * factor;
+                        let mut yo = f64::from(dy) * factor;
+                        if game.settings.invert_x {
+                            xo = -xo;
+                        }
+                        if game.settings.invert_y {
+                            yo = -yo;
+                        }
+                        game.look_turn(xo, yo);
                     }
                 }
                 jni::FclInputEvent::Char { ch } => {

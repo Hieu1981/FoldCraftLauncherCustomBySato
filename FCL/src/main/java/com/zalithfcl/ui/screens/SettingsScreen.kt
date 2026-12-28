@@ -1,5 +1,7 @@
 package com.zalithfcl.ui.screens
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1043,6 +1045,84 @@ fun SettingsScreen(
                                         }
                                     }
                                     Switch(checked = p.enabled, onCheckedChange = { onSetPluginEnabled(p.packageName, it) })
+                                }
+                            }
+                        }
+                    }
+
+                    val hzEngines by com.zalithfcl.horizon.HorizonEngineManager.entries.collectAsStateWithLifecycle()
+                    var updatingHzPkg by remember { mutableStateOf<String?>(null) }
+                    var updatingHzProgress by remember { mutableStateOf(0f) }
+                    SettingsSectionCard(tr("Horizon Engine Plugins (${hzEngines.size})", "Horizon Engine Plugins (${hzEngines.size})")) {
+                        hzEngines.forEach { entry ->
+                            val installed = com.zalithfcl.horizon.HorizonEngineManager.isPluginInstalled(context, entry)
+                            val installedVer = com.zalithfcl.horizon.HorizonEngineManager.getInstalledPluginVersion(context, entry)
+                            val hasUpdate = com.zalithfcl.horizon.HorizonEngineManager.hasPluginUpdate(context, entry)
+                            val isUpdatingThis = updatingHzPkg == entry.packageName
+                            val statusText = when {
+                                entry.isBuiltin -> tr("Tích hợp sẵn", "Built-in")
+                                isUpdatingThis -> tr("Đang tải ${(updatingHzProgress * 100).toInt()}%...", "Downloading ${(updatingHzProgress * 100).toInt()}%...")
+                                hasUpdate -> tr("Có bản mới: ${installedVer ?: "?"} → ${entry.engineVersion}", "Update: ${installedVer ?: "?"} → ${entry.engineVersion}")
+                                installed -> tr("Đã cài đặt (${installedVer ?: entry.engineVersion})", "Installed (${installedVer ?: entry.engineVersion})")
+                                else -> tr("Chưa cài đặt", "Not installed")
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "Horizon Rust MC ${entry.mcVersion} (${entry.engineVersion})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "$statusText • ${entry.packageName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = when {
+                                            hasUpdate -> MaterialTheme.colorScheme.tertiary
+                                            installed -> MaterialTheme.colorScheme.primary
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (!entry.isBuiltin && hasUpdate && !isUpdatingThis) {
+                                    androidx.compose.material3.TextButton(
+                                        enabled = updatingHzPkg == null,
+                                        onClick = {
+                                            updatingHzPkg = entry.packageName
+                                            updatingHzProgress = 0f
+                                            scope.launch {
+                                                com.zalithfcl.horizon.HorizonEngineManager.downloadAndInstallPlugin(
+                                                    context = context,
+                                                    entry = entry,
+                                                    onProgress = { p -> updatingHzProgress = p }
+                                                )
+                                                updatingHzPkg = null
+                                            }
+                                        }
+                                    ) {
+                                        Text(tr("Cập nhật", "Update"))
+                                    }
+                                }
+                                if (!entry.isBuiltin && installed) {
+                                    IconButton(onClick = {
+                                        runCatching {
+                                            val intent = android.content.Intent(
+                                                android.content.Intent.ACTION_DELETE,
+                                                android.net.Uri.parse("package:${entry.packageName}")
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(intent)
+                                        }
+                                    }) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = tr("Gỡ cài đặt", "Uninstall"),
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
                                 }
                             }
                         }

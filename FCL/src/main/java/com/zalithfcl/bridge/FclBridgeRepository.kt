@@ -460,8 +460,8 @@ class FclBridgeRepository(private val context: Context) {
                     } else null
                 } else null
                 AccountSummary(
-                    id = acc.identifier ?: acc.username,
-                    username = acc.username,
+                    id = acc.identifier ?: acc.character ?: acc.username,
+                    username = acc.character?.takeIf { it.isNotBlank() } ?: acc.username.orEmpty(),
                     typeLabel = when (acc) {
                         is MicrosoftAccount -> "Microsoft"
                         is OfflineAccount -> "Offline"
@@ -1643,7 +1643,7 @@ class FclBridgeRepository(private val context: Context) {
                             val obj = el.asJsonObject
                             val name = obj.get("name")?.asString.orEmpty()
                             val dl = obj.get("browser_download_url")?.asString.orEmpty()
-                            if (name.endsWith(".apk", true)) {
+                            if (name.endsWith(".apk", true) && !name.startsWith("horizon-engine", true)) {
                                 if (name.contains("arm64", true) || apkUrl == null) apkUrl = dl
                             }
                         }
@@ -2047,14 +2047,30 @@ class FclBridgeRepository(private val context: Context) {
         return text.takeIf { hasNewCrash }
     }
 
-    fun isHorizonSupportedVersion(versionId: String?): Boolean {
-        if (versionId.isNullOrBlank()) return false
+    fun getHorizonGameVersion(versionId: String?): String {
+        if (versionId.isNullOrBlank()) return "26.3"
         return runCatching {
             val repo = currentProfile().repository
             val v = repo.getVersion(versionId)
             val gameVer = if (v != null) repo.getGameVersion(v).orElse("") else ""
-            gameVer == "26.3" || gameVer.startsWith("26.3.") || versionId == "26.3" || versionId.startsWith("26.3")
-        }.getOrDefault(versionId == "26.3" || versionId.startsWith("26.3"))
+            if (gameVer.isNotBlank()) gameVer else versionId
+        }.getOrDefault(versionId)
+    }
+
+    fun isHorizonSupportedVersion(versionId: String?): Boolean {
+        if (versionId.isNullOrBlank()) return false
+        val gameVer = getHorizonGameVersion(versionId)
+        return com.zalithfcl.horizon.HorizonEngineManager.isSupported(context, gameVer) ||
+            com.zalithfcl.horizon.HorizonEngineManager.isSupported(context, versionId)
+    }
+
+    fun getMissingHorizonPlugin(versionId: String?): com.zalithfcl.horizon.HorizonEngineEntry? {
+        if (versionId.isNullOrBlank()) return null
+        val gameVer = getHorizonGameVersion(versionId)
+        val entry = com.zalithfcl.horizon.HorizonEngineManager.findEntryForVersion(context, gameVer)
+            ?: com.zalithfcl.horizon.HorizonEngineManager.findEntryForVersion(context, versionId)
+            ?: return null
+        return if (com.zalithfcl.horizon.HorizonEngineManager.isPluginInstalled(context, entry)) null else entry
     }
 
     fun getHorizonGraphicsBackend(): String {
@@ -2229,8 +2245,22 @@ class FclBridgeRepository(private val context: Context) {
         return hmodFile.nameWithoutExtension.substringBeforeLast("-").takeIf { it.isNotBlank() }
     }
 
-    fun readHorizonModStates(): Map<String, Boolean> {
-        val cfg = File(context.filesDir, "game/horizon-mods.txt")
+    private fun horizonModsConfigFile(gameDir: File, versionId: String?): File {
+        if (versionId.isNullOrBlank()) return File(gameDir, "horizon-mods.txt")
+        val safe = versionId.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val perVer = File(gameDir, "horizon-mods-$safe.txt")
+        if (!perVer.isFile) {
+            val shared = File(gameDir, "horizon-mods.txt")
+            if (shared.isFile) {
+                runCatching { shared.copyTo(perVer, overwrite = false) }
+            }
+        }
+        return perVer
+    }
+
+    fun readHorizonModStates(versionId: String? = null): Map<String, Boolean> {
+        val gameDir = File(context.filesDir, "game")
+        val cfg = horizonModsConfigFile(gameDir, versionId)
         if (!cfg.isFile) return emptyMap()
         val map = linkedMapOf<String, Boolean>()
         runCatching {
@@ -2246,12 +2276,12 @@ class FclBridgeRepository(private val context: Context) {
         return map
     }
 
-    fun setHorizonModEnabled(modId: String, enabled: Boolean) {
+    fun setHorizonModEnabled(modId: String, enabled: Boolean, versionId: String? = null) {
         val id = modId.trim()
         if (id.isEmpty()) return
         runCatching {
             val gameDir = File(context.filesDir, "game").apply { mkdirs() }
-            val cfg = File(gameDir, "horizon-mods.txt")
+            val cfg = horizonModsConfigFile(gameDir, versionId)
             val lines = if (cfg.isFile) cfg.readLines().toMutableList() else mutableListOf()
             val prefix = "mod.$id:"
             val idx = lines.indexOfFirst { it.trim().startsWith(prefix) }
@@ -2261,11 +2291,11 @@ class FclBridgeRepository(private val context: Context) {
         }
     }
 
-    private fun syncHorizonModsTxt(gameDir: File) {
+    private fun syncHorizonModsTxt(gameDir: File, versionId: String? = null) {
         runCatching {
             val modsDir = File(gameDir, "horizon-mods")
             if (!modsDir.isDirectory) return
-            val states = readHorizonModStates().toMutableMap()
+            val states = readHorizonModStates(versionId).toMutableMap()
             var changed = false
             modsDir.listFiles()
                 ?.filter { (it.isFile && it.name.endsWith(".hmod", ignoreCase = true)) || it.isDirectory }
@@ -2276,17 +2306,27 @@ class FclBridgeRepository(private val context: Context) {
                         changed = true
                     }
                 }
-            if (changed) {
-                val cfg = File(gameDir, "horizon-mods.txt")
-                val existing = if (cfg.isFile) cfg.readLines().toMutableList() else mutableListOf()
+            val perVerCfg = horizonModsConfigFile(gameDir, versionId)
+            val activeCfg = File(gameDir, "horizon-mods.txt")
+            if (changed || !perVerCfg.isFile) {
+                val perVerLines = if (perVerCfg.isFile) perVerCfg.readLines().toMutableList() else mutableListOf()
                 for ((id, en) in states) {
                     val prefix = "mod.$id:"
-                    val idx = existing.indexOfFirst { it.trim().startsWith(prefix) }
+                    val idx = perVerLines.indexOfFirst { it.trim().startsWith(prefix) }
                     val line = "$prefix$en"
-                    if (idx >= 0) existing[idx] = line else existing.add(line)
+                    if (idx >= 0) perVerLines[idx] = line else perVerLines.add(line)
                 }
-                cfg.writeText(existing.joinToString("\n") + "\n")
+                perVerCfg.writeText(perVerLines.joinToString("\n") + "\n")
             }
+            // Write the active selected version's mod states into the file Horizon Rust reads at startup
+            val activeLines = if (perVerCfg.isFile) perVerCfg.readLines().toMutableList() else mutableListOf()
+            for ((id, en) in states) {
+                val prefix = "mod.$id:"
+                val idx = activeLines.indexOfFirst { it.trim().startsWith(prefix) }
+                val line = "$prefix$en"
+                if (idx >= 0) activeLines[idx] = line else activeLines.add(line)
+            }
+            activeCfg.writeText(activeLines.joinToString("\n") + "\n")
         }
     }
 
@@ -2381,7 +2421,7 @@ class FclBridgeRepository(private val context: Context) {
                 for (sub in listOf("saves", "resourcepacks", "shaderpacks", "screenshots")) {
                     linkSharedSubdir(horizonGameDir, sharedDir, sub)
                 }
-                syncHorizonModsTxt(horizonGameDir)
+                syncHorizonModsTxt(horizonGameDir, targetVerId)
             }
         }
         val selectedAcc = Accounts.getSelectedAccount()
@@ -2390,7 +2430,11 @@ class FclBridgeRepository(private val context: Context) {
             val verSetting = if (vid.isNotBlank()) runCatching { repo.getVersionSetting(vid) }.getOrNull() else null
             verSetting?.controller?.takeIf { it.isNotBlank() } ?: currentGlobalSetting().controller
         }.getOrNull()
-        val needsPrepare = horizonMcDir != null && !preparedMarker.exists()
+        val targetMcVer = getHorizonGameVersion(targetVerId)
+        val versionResourcesFile = File(activityContext.filesDir, "horizon-$targetMcVer/.local/horizon-client/$targetMcVer/horizon-resources.json")
+        val legacyVersionResourcesFile = File(activityContext.filesDir, "horizon/.local/horizon-client/$targetMcVer/horizon-resources.json")
+        val needsPrepare = horizonMcDir != null && !versionResourcesFile.isFile && !legacyVersionResourcesFile.isFile &&
+            !(targetMcVer == "26.3" && preparedMarker.exists())
         val loadingDialog = runCatching {
             val ctx = activityContext
             val box = android.widget.LinearLayout(ctx).apply {
@@ -2405,13 +2449,13 @@ class FclBridgeRepository(private val context: Context) {
                     addView(android.widget.TextView(ctx).apply {
                         text = if (needsPrepare) {
                             com.zalithfcl.ui.i18n.UiI18n.tr(
-                                "Đang chuẩn bị Minecraft 26.3 (Horizon)...",
-                                "Preparing Minecraft 26.3 (Horizon)..."
+                                "Đang chuẩn bị Minecraft $targetMcVer (Horizon)...",
+                                "Preparing Minecraft $targetMcVer (Horizon)..."
                             )
                         } else {
                             com.zalithfcl.ui.i18n.UiI18n.tr(
-                                "Đang khởi chạy Minecraft 26.3...",
-                                "Launching Minecraft 26.3..."
+                                "Đang khởi chạy Minecraft $targetMcVer...",
+                                "Launching Minecraft $targetMcVer..."
                             )
                         }
                         textSize = 14f
@@ -2487,30 +2531,73 @@ class FclBridgeRepository(private val context: Context) {
             }
             if (needsPrepare && horizonMcDir != null) {
                 runCatching {
-                    val dstVer = File(horizonMcDir, "versions/26.3")
+                    val dstVer = File(horizonMcDir, "versions/$targetMcVer")
                     dstVer.mkdirs()
                     if (fcl263 != null) {
                         val fclBase = repo.baseDirectory
                         val srcVer = repo.getVersionRoot(fcl263.id)
                         File(srcVer, "${fcl263.id}.jar").takeIf { it.exists() }
-                            ?.copyTo(File(dstVer, "26.3.jar"), overwrite = true)
+                            ?.copyTo(File(dstVer, "$targetMcVer.jar"), overwrite = true)
                         val srcLibs = File(fclBase, "libraries")
                         val dstLibs = File(horizonMcDir, "libraries")
                         if (srcLibs.exists() && !dstLibs.exists()) srcLibs.copyRecursively(dstLibs, overwrite = false)
                         val srcAssets = File(fclBase, "assets")
                         val dstAssets = File(horizonMcDir, "assets")
                         if (srcAssets.exists() && !dstAssets.exists()) srcAssets.copyRecursively(dstAssets, overwrite = false)
+                        val localJson = File(srcVer, "${fcl263.id}.json").takeIf { it.exists() }
+                        if (localJson != null) {
+                            val jsonBytes = localJson.readBytes()
+                            File(dstVer, "$targetMcVer.json").writeBytes(jsonBytes)
+                            val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
+                            manifestDst.parentFile?.mkdirs()
+                            manifestDst.writeBytes(jsonBytes)
+                        }
                     }
-                    val mojangJsonUrl = "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json"
-                    val jsonBytes = java.net.URL(mojangJsonUrl).openStream().use { it.readBytes() }
-                    File(dstVer, "26.3.json").writeBytes(jsonBytes)
-                    val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/26.3/manifest.json")
-                    manifestDst.parentFile?.mkdirs()
-                    manifestDst.writeBytes(jsonBytes)
+                    val manifestDst = File(activityContext.filesDir, "horizon-$targetMcVer/.local/minecraft/$targetMcVer/manifest.json")
+                    val legacyManifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
+                    val jsonFile = File(dstVer, "$targetMcVer.json")
+                    val knownMojangUrl = com.zalithfcl.horizon.HorizonEngineManager
+                        .findEntryForVersion(activityContext, targetMcVer)
+                        ?.manifestUrl
+                        ?.takeIf { it.isNotBlank() }
+                        ?: com.zalithfcl.horizon.HorizonEngineManager.resolveMojangManifestUrl(targetMcVer)
+                    val jsonBytes = if (knownMojangUrl != null) {
+                        val b = runCatching {
+                            java.net.URL(knownMojangUrl).openStream().use { it.readBytes() }
+                        }.getOrNull() ?: if (jsonFile.isFile) jsonFile.readBytes() else return@runCatching
+                        jsonFile.writeBytes(b)
+                        manifestDst.parentFile?.mkdirs()
+                        manifestDst.writeBytes(b)
+                        legacyManifestDst.parentFile?.mkdirs()
+                        legacyManifestDst.writeBytes(b)
+                        b
+                    } else if (jsonFile.isFile) {
+                        jsonFile.readBytes()
+                    } else {
+                        return@runCatching
+                    }
 
                     val dstLibs = File(horizonMcDir, "libraries")
                     dstLibs.mkdirs()
                     val manifestObj = org.json.JSONObject(String(jsonBytes, Charsets.UTF_8))
+                    val serverUrl = manifestObj.optJSONObject("downloads")?.optJSONObject("server")?.optString("url").orEmpty()
+                    if (serverUrl.isNotBlank()) {
+                        val serverJarFile = File(activityContext.filesDir, "launcher/server-jars/$targetMcVer.jar")
+                        if (!serverJarFile.isFile || serverJarFile.length() < 1024L) {
+                            serverJarFile.parentFile?.mkdirs()
+                            runCatching {
+                                val tmp = File(serverJarFile.parentFile, "$targetMcVer.jar.tmp")
+                                java.net.URL(serverUrl).openStream().use { input ->
+                                    tmp.outputStream().use { output -> input.copyTo(output) }
+                                }
+                                if (tmp.length() > 1024L) {
+                                    tmp.renameTo(serverJarFile)
+                                } else {
+                                    tmp.delete()
+                                }
+                            }
+                        }
+                    }
                     val libsArr = manifestObj.optJSONArray("libraries")
                     if (libsArr != null) {
                         for (i in 0 until libsArr.length()) {
@@ -2561,10 +2648,15 @@ class FclBridgeRepository(private val context: Context) {
                     }
                 }
             }
+            val pluginSoFile = com.zalithfcl.horizon.HorizonEngineManager.getInstalledPluginSoFile(activityContext, targetMcVer)
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 runCatching { loadingDialog?.dismiss() }
                 val intent = Intent(activityContext, com.lukagejak.horizon.HorizonActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra("horizon_mc_version", targetMcVer)
+                    if (pluginSoFile != null) {
+                        putExtra("horizon_plugin_so", pluginSoFile.absolutePath)
+                    }
                     if (!controllerId.isNullOrBlank()) {
                         putExtra("controller", controllerId)
                     }

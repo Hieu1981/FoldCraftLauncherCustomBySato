@@ -948,7 +948,7 @@ private fun VersionSettingsView(
                         if (activeTab == "horizon") {
                         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Horizon Rust (MC 26.3 Native)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text("Horizon Rust (MC ${repository.getHorizonGameVersion(versionId)} Native)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Text(
                                     tr("Đồng bộ trực tiếp saves, resourcepacks, shaderpacks và screenshots với thư mục phiên bản gốc: ${runDir?.absolutePath.orEmpty()}", "Syncs saves, resourcepacks, shaderpacks and screenshots directly with: ${runDir?.absolutePath.orEmpty()}"),
                                     style = MaterialTheme.typography.bodySmall,
@@ -1076,7 +1076,7 @@ private fun VersionSettingsView(
                                     val saved = copyUriToDir(uri, dir)
                                     if (saved != null) {
                                         val modId = repository.readHorizonModId(java.io.File(dir, saved))
-                                        if (modId != null) repository.setHorizonModEnabled(modId, true)
+                                        if (modId != null) repository.setHorizonModEnabled(modId, true, versionId)
                                         hzInstalledTick++
                                         android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã cài & bật $saved vào horizon-mods", "Installed & enabled $saved in horizon-mods"), android.widget.Toast.LENGTH_SHORT).show()
                                     } else {
@@ -1245,7 +1245,7 @@ private fun VersionSettingsView(
                                             if (isModFolder) repository.readHorizonModId(file) else null
                                         }
                                         val modStates = remember(hzInstalledTick, isModFolder) {
-                                            if (isModFolder) repository.readHorizonModStates() else emptyMap()
+                                            if (isModFolder) repository.readHorizonModStates(versionId) else emptyMap()
                                         }
                                         val modEnabled = modId != null && (modStates[modId] ?: false)
                                         val match = remember(file.name, hzManageFolder, hzItems) {
@@ -1286,7 +1286,7 @@ private fun VersionSettingsView(
                                                 Switch(
                                                     checked = modEnabled,
                                                     onCheckedChange = { checked ->
-                                                        repository.setHorizonModEnabled(modId, checked)
+                                                        repository.setHorizonModEnabled(modId, checked, versionId)
                                                         hzInstalledTick++
                                                     }
                                                 )

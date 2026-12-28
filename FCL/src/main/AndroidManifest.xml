@@ -30,6 +30,14 @@
         tools:ignore="HighSamplingRate" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <queries>
+        <package android:name="com.tungsten.fcl.horizon.v26_4_1" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="com.tungsten.fcl.horizon.PLUGIN" />
+        </intent>
+    </queries>
+
     <application
         android:name=".FCLApp"
         android:allowBackup="true"

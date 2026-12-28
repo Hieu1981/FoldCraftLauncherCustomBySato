@@ -30,37 +30,40 @@ public class HorizonFclBridge extends FCLBridge {
     private static volatile float pointerScaleX = 1f;
     private static volatile float pointerScaleY = 1f;
 
+    private static final HorizonSink HORIZON_SINK = new HorizonSink() {
+        @Override
+        public void onLookDelta(float dx, float dy) {
+            HorizonActivity.nativeFclLookDelta(dx, dy);
+        }
+
+        @Override
+        public int getFps() {
+            return HorizonActivity.nativeFclGetFps();
+        }
+
+        @Override
+        public void toggleKeyboard() {
+            HorizonActivity.toggleKeyboardFromFcl();
+        }
+
+        @Override
+        public void setWindowSize(int width, int height) {
+            if (width > 0 && height > 0 && screenW > 0 && screenH > 0) {
+                pointerScaleX = (float) width / (float) screenW;
+                pointerScaleY = (float) height / (float) screenH;
+                HorizonActivity.applyWindowResolution(width, height, screenW, screenH);
+            }
+        }
+    };
+
     static {
         FCLBridge.disableNativeLoad();
-        FCLBridge.horizonSink = new HorizonSink() {
-            @Override
-            public void onLookDelta(float dx, float dy) {
-                HorizonActivity.nativeFclLookDelta(dx, dy);
-            }
-
-            @Override
-            public int getFps() {
-                return HorizonActivity.nativeFclGetFps();
-            }
-
-            @Override
-            public void toggleKeyboard() {
-                HorizonActivity.toggleKeyboardFromFcl();
-            }
-
-            @Override
-            public void setWindowSize(int width, int height) {
-                if (width > 0 && height > 0 && screenW > 0 && screenH > 0) {
-                    pointerScaleX = (float) width / (float) screenW;
-                    pointerScaleY = (float) height / (float) screenH;
-                    HorizonActivity.applyWindowResolution(width, height, screenW, screenH);
-                }
-            }
-        };
+        FCLBridge.horizonSink = HORIZON_SINK;
     }
 
     public HorizonFclBridge(Activity activity, String controllerId) {
         super();
+        FCLBridge.horizonSink = HORIZON_SINK;
         android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
         activity.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
         screenW = Math.max(1, dm.widthPixels);

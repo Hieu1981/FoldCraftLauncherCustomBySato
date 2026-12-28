@@ -40,8 +40,11 @@ public class HorizonActivity extends NativeActivity {
             android.system.Os.setenv("RUST_MIN_STACK", "16777216", true);
         } catch (Throwable ignored) {
         }
-        System.loadLibrary("horizon");
     }
+
+    private String activeMcVersion = "26.3";
+    private String activePluginSo = null;
+    private ClassLoader pluginClassLoader = null;
 
     static native void nativeText(String text);
     static native void nativeKey(int key);
@@ -267,8 +270,60 @@ public class HorizonActivity extends NativeActivity {
     }
 
     @Override
+    public ClassLoader getClassLoader() {
+        if (pluginClassLoader != null) {
+            return pluginClassLoader;
+        }
+        return super.getClassLoader();
+    }
+
+    @Override
     protected void onCreate(Bundle state) {
         activeInstance = this;
+        try {
+            Intent launchIntent = getIntent();
+            if (launchIntent != null) {
+                String mcVer = launchIntent.getStringExtra("horizon_mc_version");
+                if (mcVer != null && !mcVer.isEmpty()) {
+                    activeMcVersion = mcVer;
+                }
+                String pluginSo = launchIntent.getStringExtra("horizon_plugin_so");
+                if (pluginSo != null && !pluginSo.isEmpty() && new java.io.File(pluginSo).isFile()) {
+                    activePluginSo = pluginSo;
+                }
+            }
+            java.io.File serverJar = new java.io.File(getFilesDir(), "launcher/server-jars/" + activeMcVersion + ".jar");
+            if (serverJar.isFile()) {
+                android.system.Os.setenv("HORIZON_SERVER_JAR", serverJar.getAbsolutePath(), true);
+                android.util.Log.i("HorizonActivity", "Exported HORIZON_SERVER_JAR=" + serverJar.getAbsolutePath());
+            }
+            if (activePluginSo != null) {
+                final String resolvedSo = activePluginSo;
+                final ClassLoader parent = super.getClassLoader();
+                pluginClassLoader = new dalvik.system.BaseDexClassLoader("", null, new java.io.File(resolvedSo).getParent(), parent) {
+                    @Override
+                    public String findLibrary(String name) {
+                        if ("horizon".equals(name) || "horizon_android".equals(name)) {
+                            return resolvedSo;
+                        }
+                        return super.findLibrary(name);
+                    }
+                };
+                System.load(resolvedSo);
+                android.util.Log.i("HorizonActivity", "Loaded Horizon plugin engine " + activeMcVersion + " from " + resolvedSo);
+            } else {
+                System.loadLibrary("horizon");
+                android.util.Log.i("HorizonActivity", "Loaded bundled Horizon engine (" + activeMcVersion + ")");
+            }
+        } catch (Throwable t) {
+            android.util.Log.e("HorizonActivity", "Failed to load Horizon plugin engine, falling back to bundled 26.3", t);
+            activePluginSo = null;
+            pluginClassLoader = null;
+            try {
+                System.loadLibrary("horizon");
+            } catch (Throwable ignored) {
+            }
+        }
         exportActiveDnsServers();
         final Thread.UncaughtExceptionHandler prevHandler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
@@ -672,7 +727,7 @@ public class HorizonActivity extends NativeActivity {
         card.addView(spinner);
 
         android.widget.TextView title = new android.widget.TextView(this);
-        title.setText("Đang khởi động Horizon (MC 26.3)");
+        title.setText("Đang khởi động Horizon (MC " + activeMcVersion + ")");
         title.setTextColor(android.graphics.Color.WHITE);
         title.setTextSize(16f);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
@@ -810,6 +865,7 @@ public class HorizonActivity extends NativeActivity {
             return;
         }
         if (show) {
+            sink.resetBuffer();
             sink.setFocusableInTouchMode(true);
             sink.requestFocus();
             manager.restartInput(sink);
@@ -834,108 +890,130 @@ public class HorizonActivity extends NativeActivity {
         }
     }
 
-    static final class TextSink extends View {
+    /**
+     * Hidden real EditText backing Horizon's soft keyboard.
+     * Using a genuine Editable / EditText (instead of a dummy BaseInputConnection) ensures
+     * Vietnamese Telex/VNI IMEs (Gboard, Laban Key, Samsung, OriginOS) get real composing spans,
+     * selection updates, extracted text, and batch edits natively.
+     */
+    static final class TextSink extends android.widget.EditText {
+        private String lastText = "";
+        private boolean internalEdit = false;
+
         TextSink(Context context) {
             super(context);
             setFocusable(true);
+            setFocusableInTouchMode(true);
+            setSingleLine(true);
+            setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            setTextColor(android.graphics.Color.TRANSPARENT);
+            setHighlightColor(android.graphics.Color.TRANSPARENT);
+            setCursorVisible(false);
+            setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+            setImeOptions(EditorInfo.IME_FLAG_NO_FULLSCREEN
+                    | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    | EditorInfo.IME_ACTION_DONE);
+            setOnEditorActionListener((v, actionId, event) -> {
+                nativeKey(2);
+                resetBuffer();
+                return true;
+            });
+            addTextChangedListener(new android.text.TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+                @Override
+                public void afterTextChanged(android.text.Editable s) {
+                    if (internalEdit) {
+                        return;
+                    }
+                    String cur = s != null ? s.toString() : "";
+                    int same = 0;
+                    int max = Math.min(lastText.length(), cur.length());
+                    while (same < max) {
+                        int cp1 = lastText.codePointAt(same);
+                        int cp2 = cur.codePointAt(same);
+                        if (cp1 != cp2) {
+                            break;
+                        }
+                        same += Character.charCount(cp1);
+                    }
+                    int delCodePoints = lastText.codePointCount(same, lastText.length());
+                    for (int i = 0; i < delCodePoints; i++) {
+                        nativeKey(1);
+                    }
+                    if (same < cur.length()) {
+                        nativeText(cur.substring(same));
+                    }
+                    lastText = cur;
+                    if (lastText.length() > 512) {
+                        resetBuffer();
+                    }
+                }
+            });
+        }
+
+        void resetBuffer() {
+            internalEdit = true;
+            lastText = "";
+            setText("");
+            setSelection(0);
+            internalEdit = false;
         }
 
         @Override
-        public boolean onCheckIsTextEditor() {
-            return true;
+        public boolean dispatchKeyEvent(KeyEvent event) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                int code = event.getKeyCode();
+                if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    nativeKey(2);
+                    resetBuffer();
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_DEL && lastText.isEmpty()) {
+                    nativeKey(1);
+                    return true;
+                }
+            }
+            return super.dispatchKeyEvent(event);
         }
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo info) {
-            info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
             info.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
                     | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                     | EditorInfo.IME_ACTION_DONE;
-            return new Connection(this);
-        }
-    }
-
-    static final class Connection extends BaseInputConnection {
-        private String composing = "";
-
-        Connection(View view) {
-            super(view, false);
-        }
-
-        private void replaceComposing(String text) {
-            int same = 0;
-            while (same < composing.length() && same < text.length()
-                    && composing.charAt(same) == text.charAt(same)) {
-                same++;
+            InputConnection base = super.onCreateInputConnection(info);
+            if (base == null) {
+                return null;
             }
-            for (int i = composing.codePointCount(same, composing.length()); i > 0; i--) {
-                nativeKey(1);
-            }
-            if (same < text.length()) {
-                nativeText(text.substring(same));
-            }
-            composing = text;
-        }
-
-        @Override
-        public boolean setComposingText(CharSequence text, int position) {
-            replaceComposing(text.toString());
-            return true;
-        }
-
-        @Override
-        public boolean finishComposingText() {
-            composing = "";
-            return true;
-        }
-
-        @Override
-        public boolean commitText(CharSequence text, int position) {
-            replaceComposing(text.toString());
-            composing = "";
-            return true;
-        }
-
-        @Override
-        public boolean deleteSurroundingText(int before, int after) {
-            if (!composing.isEmpty()) {
-                composing = "";
-            }
-            for (int i = 0; i < before; i++) {
-                nativeKey(1);
-            }
-            return true;
-        }
-
-        @Override
-        public boolean sendKeyEvent(KeyEvent event) {
-            if (event.getAction() != KeyEvent.ACTION_DOWN) {
-                return true;
-            }
-            switch (event.getKeyCode()) {
-                case KeyEvent.KEYCODE_DEL:
-                    composing = "";
-                    nativeKey(1);
-                    break;
-                case KeyEvent.KEYCODE_ENTER:
-                case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                    composing = "";
-                    nativeKey(2);
-                    break;
-                default:
-                    int c = event.getUnicodeChar();
-                    if (c != 0) {
-                        nativeText(new String(Character.toChars(c)));
+            return new android.view.inputmethod.InputConnectionWrapper(base, true) {
+                @Override
+                public boolean deleteSurroundingText(int beforeLength, int afterLength) {
+                    if (lastText.isEmpty() && beforeLength > 0) {
+                        for (int i = 0; i < beforeLength; i++) {
+                            nativeKey(1);
+                        }
+                        return true;
                     }
-            }
-            return true;
-        }
+                    return super.deleteSurroundingText(beforeLength, afterLength);
+                }
 
-        @Override
-        public boolean performEditorAction(int action) {
-            composing = "";
-            nativeKey(2);
-            return true;
+                @Override
+                public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+                    if (lastText.isEmpty() && beforeLength > 0) {
+                        for (int i = 0; i < beforeLength; i++) {
+                            nativeKey(1);
+                        }
+                        return true;
+                    }
+                    return super.deleteSurroundingTextInCodePoints(beforeLength, afterLength);
+                }
+            };
         }
     }
 }
