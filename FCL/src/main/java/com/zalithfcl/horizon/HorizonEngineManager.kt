@@ -161,6 +161,28 @@ object HorizonEngineManager {
         return getInstalledNativeDirByPackage(context, entry.packageName) != null
     }
 
+    fun getInstalledPluginVersion(context: Context, entry: HorizonEngineEntry): String? {
+        if (entry.isBuiltin || entry.packageName.isBlank()) return null
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    entry.packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(entry.packageName, 0)
+            }
+            info.versionName?.trim()?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    fun hasPluginUpdate(context: Context, entry: HorizonEngineEntry): Boolean {
+        if (entry.isBuiltin || entry.apkUrl.isBlank() || entry.engineVersion.isBlank()) return false
+        val installedVer = getInstalledPluginVersion(context, entry) ?: return false
+        return installedVer != entry.engineVersion.trim()
+    }
+
     fun getInstalledPluginNativeDir(context: Context, gameVersion: String): String? {
         val entry = findEntryForVersion(context, gameVersion)
         if (entry != null) {

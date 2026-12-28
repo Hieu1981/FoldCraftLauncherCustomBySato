@@ -434,7 +434,17 @@ fun ZalithMainScreen(
                                     horizonPluginProgress = 0f
                                     missingHorizonPlugin = missing
                                 } else {
-                                    repository.launchHorizon(context, horizonBackend, selectedVersion)
+                                    val gameVer = repository.getHorizonGameVersion(selectedVersion)
+                                    val entry = if (!gameVer.isNullOrBlank()) {
+                                        com.zalithfcl.horizon.HorizonEngineManager.findEntryForVersion(context, gameVer)
+                                    } else null
+                                    if (entry != null && com.zalithfcl.horizon.HorizonEngineManager.hasPluginUpdate(context, entry)) {
+                                        horizonPluginError = null
+                                        horizonPluginProgress = 0f
+                                        missingHorizonPlugin = entry
+                                    } else {
+                                        repository.launchHorizon(context, horizonBackend, selectedVersion)
+                                    }
                                 }
                             }
                             )
@@ -743,6 +753,11 @@ fun ZalithMainScreen(
         }
         val pluginPrompt = missingHorizonPlugin
         if (pluginPrompt != null) {
+            val isPluginUpdate = com.zalithfcl.horizon.HorizonEngineManager.isPluginInstalled(context, pluginPrompt) &&
+                com.zalithfcl.horizon.HorizonEngineManager.hasPluginUpdate(context, pluginPrompt)
+            val installedVer = if (isPluginUpdate) {
+                com.zalithfcl.horizon.HorizonEngineManager.getInstalledPluginVersion(context, pluginPrompt)
+            } else null
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = {
                     if (!horizonPluginDownloading) {
@@ -752,10 +767,11 @@ fun ZalithMainScreen(
                 },
                 title = {
                     Text(
-                        tr(
-                            "Cần cài đặt Plugin Horizon Rust",
-                            "Horizon Rust Plugin Required"
-                        ),
+                        if (isPluginUpdate) {
+                            tr("Có bản cập nhật Plugin Horizon Rust", "Horizon Rust Plugin Update Available")
+                        } else {
+                            tr("Cần cài đặt Plugin Horizon Rust", "Horizon Rust Plugin Required")
+                        },
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -763,10 +779,17 @@ fun ZalithMainScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val sizeText = if (pluginPrompt.sizeMb > 0) " (~${pluginPrompt.sizeMb} MB)" else ""
                         Text(
-                            tr(
-                                "Phiên bản Minecraft ${pluginPrompt.mcVersion} cần cài đặt Plugin Horizon Engine${sizeText} để khởi chạy. Bạn có muốn tải xuống và cài đặt ngay không?",
-                                "Minecraft ${pluginPrompt.mcVersion} requires the Horizon Engine Plugin${sizeText} to launch. Would you like to download and install it now?"
-                            ),
+                            if (isPluginUpdate) {
+                                tr(
+                                    "Plugin Horizon Engine cho MC ${pluginPrompt.mcVersion} có bản mới (${installedVer ?: "?"} → ${pluginPrompt.engineVersion})${sizeText}. Bạn có muốn cập nhật ngay không?",
+                                    "A new Horizon Engine Plugin update for MC ${pluginPrompt.mcVersion} is available (${installedVer ?: "?"} → ${pluginPrompt.engineVersion})${sizeText}. Update now?"
+                                )
+                            } else {
+                                tr(
+                                    "Phiên bản Minecraft ${pluginPrompt.mcVersion} cần cài đặt Plugin Horizon Engine${sizeText} để khởi chạy. Bạn có muốn tải xuống và cài đặt ngay không?",
+                                    "Minecraft ${pluginPrompt.mcVersion} requires the Horizon Engine Plugin${sizeText} to launch. Would you like to download and install it now?"
+                                )
+                            },
                             style = MaterialTheme.typography.bodyMedium
                         )
                         if (horizonPluginDownloading) {
@@ -798,8 +821,11 @@ fun ZalithMainScreen(
                         onClick = {
                             missingHorizonPlugin = null
                             horizonPluginError = null
+                            if (isPluginUpdate) {
+                                repository.launchHorizon(context, horizonBackend, selectedVersion)
+                            }
                         }
-                    ) { Text(tr("Hủy", "Cancel")) }
+                    ) { Text(if (isPluginUpdate) tr("Chạy ngay", "Launch anyway") else tr("Hủy", "Cancel")) }
                 },
                 confirmButton = {
                     androidx.compose.material3.Button(
