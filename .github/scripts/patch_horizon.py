@@ -1178,20 +1178,21 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             "                &[],\n"
             "                &[],\n"
             "            );\n"
-            '            log::info!("Horizon wasm: discovered {} mod(s), {} refused", wasm.manifests().len(), wasm.refused.len());\n'
+            '            wlog(format!("Horizon wasm: discovered {} mod(s), {} refused", wasm.manifests().len(), wasm.refused.len()));\n'
             "            for m in wasm.manifests() {\n"
-            '                log::info!("Horizon wasm: loaded mod {} v{}", m.id, m.version);\n'
+            '                wlog(format!("Horizon wasm: loaded mod {} v{}", m.id, m.version));\n'
             "            }\n"
             "            for (id, why) in &wasm.refused {\n"
-            '                log::warn!("Horizon wasm: refused mod {id}: {why:?}");\n'
+            '                wlog(format!("Horizon wasm: refused mod {id}: {why:?}"));\n'
             "            }\n"
+            "            flush_diag(&diag);\n"
             "            if let Err(refused) = wasm.initialize(&[]) {\n"
             "                for (id, why) in refused {\n"
-            '                    log::warn!("Horizon wasm: init failed for {id}: {why:?}");\n'
+            '                    wlog(format!("Horizon wasm: init failed for {id}: {why:?}"));\n'
             "                }\n"
             "            }\n"
             "            let entries = wasm.publish();\n"
-            '            log::info!("Horizon wasm: installed {} mod entry/entries (pulley64)", entries.len());\n'
+            '            wlog(format!("Horizon wasm: installed {} mod entry/entries (pulley64)", entries.len()));\n'
             "            mod_platform::__private::install(entries.into());\n"
         )
     else:
@@ -1200,20 +1201,21 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             "                launch,\n"
             "                &crate::logging::player_dir(),\n"
             "            );\n"
-            '            log::info!("Horizon wasm: discovered {} mod(s), {} refused", wasm.manifests.len(), wasm.refused.len());\n'
+            '            wlog(format!("Horizon wasm: discovered {} mod(s), {} refused", wasm.manifests.len(), wasm.refused.len()));\n'
             "            for m in &wasm.manifests {\n"
-            '                log::info!("Horizon wasm: loaded mod {} v{}", m.id, m.version);\n'
+            '                wlog(format!("Horizon wasm: loaded mod {} v{}", m.id, m.version));\n'
             "            }\n"
             "            for (id, why) in &wasm.refused {\n"
-            '                log::warn!("Horizon wasm: refused mod {id}: {why:?}");\n'
+            '                wlog(format!("Horizon wasm: refused mod {id}: {why:?}"));\n'
             "            }\n"
+            "            flush_diag(&diag);\n"
             "            if let Err(refused) = wasm.initialize(&[]) {\n"
             "                for (id, why) in refused {\n"
-            '                    log::warn!("Horizon wasm: init failed for {id}: {why:?}");\n'
+            '                    wlog(format!("Horizon wasm: init failed for {id}: {why:?}"));\n'
             "                }\n"
             "            }\n"
             "            let entries = std::mem::take(&mut wasm.mods);\n"
-            '            log::info!("Horizon wasm: installed {} mod entry/entries (pulley64)", entries.len());\n'
+            '            wlog(format!("Horizon wasm: installed {} mod entry/entries (pulley64)", entries.len()));\n'
             "            mod_platform::__private::install(entries.into());\n"
         )
 
@@ -1225,9 +1227,35 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             "\npub(crate) fn init_wasm_mods(launch: &horizon_mod_package::selection::LaunchArguments) {\n"
             "    static ONCE: std::sync::Once = std::sync::Once::new();\n"
             "    ONCE.call_once(|| {\n"
-            '        log::info!("Horizon wasm: initializing in-process Pulley host (game_dir={})", launch.context.game_dir.display());\n'
+            '        let mut diag = String::new();\n'
+            '        let mut wlog = |msg: String| {\n'
+            '            log::info!("{msg}");\n'
+            '            diag.push_str(&msg);\n'
+            '            diag.push(\'\\n\');\n'
+            '        };\n'
+            '        let flush_diag = |s: &str| {\n'
+            '            let _ = std::fs::write("/storage/emulated/0/FCL/log/horizon-wasm.txt", s);\n'
+            '        };\n'
+            '        let game_dir = &launch.context.game_dir;\n'
+            '        wlog(format!("Horizon wasm: init (game_dir={})", game_dir.display()));\n'
+            '        let mods_dir = game_dir.join("horizon-mods");\n'
+            '        match std::fs::read_dir(&mods_dir) {\n'
+            '            Ok(rd) => {\n'
+            '                let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();\n'
+            '                names.sort();\n'
+            '                wlog(format!("Horizon wasm: horizon-mods/ entries ({}): {:?}", names.len(), names));\n'
+            '            }\n'
+            '            Err(e) => wlog(format!("Horizon wasm: horizon-mods/ unreadable: {e}")),\n'
+            '        }\n'
+            '        let cfg_path = game_dir.join("horizon-mods.txt");\n'
+            '        match std::fs::read_to_string(&cfg_path) {\n'
+            '            Ok(txt) => wlog(format!("Horizon wasm: horizon-mods.txt:\\n{txt}")),\n'
+            '            Err(e) => wlog(format!("Horizon wasm: horizon-mods.txt unreadable: {e}")),\n'
+            '        }\n'
+            '        flush_diag(&diag);\n'
             "        if let Err(error) = mod_platform::__private::initialize() {\n"
-            '            log::warn!("Horizon wasm: mod instrumentation unavailable: {error}");\n'
+            '            wlog(format!("Horizon wasm: mod instrumentation unavailable: {error}"));\n'
+            '            flush_diag(&diag);\n'
             "            return;\n"
             "        }\n"
             "        let _ = horizon_engine_slots::install_platform(horizon_engine_slots::Platform {\n"
@@ -1244,6 +1272,10 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             "        crate::entry::install_client_hooks();\n"
             "        {\n"
             f"{load_and_install}"
+            '            wlog(format!("Horizon wasm: mod_platform::mods().len()={}", mod_platform::__private::mods().len()));\n'
+            '            let _ = horizon_engine_slots::seal();\n'
+            '            wlog("Horizon wasm: done".to_owned());\n'
+            '            flush_diag(&diag);\n'
             "        }\n"
             "    });\n"
             "}\n"

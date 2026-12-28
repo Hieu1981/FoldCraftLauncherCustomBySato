@@ -2015,8 +2015,21 @@ class FclBridgeRepository(private val context: Context) {
             runCatching { crashDir.listFiles()?.forEach { it.delete() } }
         }
         if (latestLog.exists()) {
-            sb.appendLine("=== game/logs/latest.log (tail) ===")
             val lines = runCatching { latestLog.readLines() }.getOrDefault(emptyList())
+            val wasmLines = lines.filter {
+                it.contains("wasm", ignoreCase = true) ||
+                    it.contains("refused", ignoreCase = true) ||
+                    it.contains("pulley", ignoreCase = true) ||
+                    it.contains("horizon-mods", ignoreCase = true) ||
+                    it.contains("loaded mod", ignoreCase = true)
+            }
+            if (wasmLines.isNotEmpty()) {
+                sb.appendLine("=== game/logs/latest.log (wasm/mod) ===")
+                sb.appendLine(wasmLines.take(80).joinToString("\n"))
+            }
+            sb.appendLine("=== game/logs/latest.log (head) ===")
+            sb.appendLine(lines.take(30).joinToString("\n"))
+            sb.appendLine("=== game/logs/latest.log (tail) ===")
             sb.appendLine(lines.takeLast(80).joinToString("\n"))
         }
         val logcatText = runCatching {
