@@ -1154,8 +1154,33 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             cargo_src += "\n\n" + marker + "\n" + "\n".join(add_lines) + "\n"
         cargo_p.write_text(cargo_src, encoding="utf-8")
 
-    # 4. Detect 26.3 vs 26.4.1 APIs cleanly from horizon-mod-wasm/src/lib.rs & horizon-mod-host/src/loading.rs
-    wasm_lib = (root / "crates/horizon-mod-wasm/src/lib.rs").read_text(encoding="utf-8")
+    # 4. Embed horizon-wasm-std.wasm on Android (fixes Refusal::NoStd because current_exe() is app_process64)
+    wasm_lib_p = root / "crates/horizon-mod-wasm/src/lib.rs"
+    wasm_lib = wasm_lib_p.read_text(encoding="utf-8")
+    wasm_std_file = root / "crates/horizon-mod-wasm/horizon-wasm-std.wasm"
+    if wasm_std_file.is_file() and 'include_bytes!("../horizon-wasm-std.wasm")' not in wasm_lib:
+        old_std = '.and_then(|exe| std::fs::read(exe.with_file_name("horizon-wasm-std.wasm")).ok());'
+        new_std = (
+            '.and_then(|exe| std::fs::read(exe.with_file_name("horizon-wasm-std.wasm")).ok())\n'
+            "                .or_else(|| {\n"
+            '                    #[cfg(target_os = "android")]\n'
+            '                    {\n'
+            '                        Some(include_bytes!("../horizon-wasm-std.wasm").to_vec())\n'
+            '                    }\n'
+            '                    #[cfg(not(target_os = "android"))]\n'
+            '                    {\n'
+            '                        None\n'
+            '                    }\n'
+            "                });"
+        )
+        assert old_std in wasm_lib, "horizon-wasm-std.wasm anchor not found in horizon-mod-wasm/src/lib.rs"
+        wasm_lib = wasm_lib.replace(old_std, new_std, 1)
+        wasm_lib_p.write_text(wasm_lib, encoding="utf-8")
+        print(f"[PATCH OK] Embedded horizon-wasm-std.wasm ({wasm_std_file.stat().st_size} bytes)")
+    else:
+        print(f"[PATCH SKIP] horizon-wasm-std.wasm present={wasm_std_file.is_file()}")
+
+    # 5. Detect 26.3 vs 26.4.1 APIs cleanly from horizon-mod-wasm/src/lib.rs & horizon-mod-host/src/loading.rs
     is_2641 = "pub fn publish(self)" in wasm_lib
     loading_src = (root / "crates/horizon-mod-host/src/loading.rs").read_text(encoding="utf-8")
     has_trace_slots = "profiler_trace_set:" in loading_src

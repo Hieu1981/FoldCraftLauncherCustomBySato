@@ -36,6 +36,8 @@ jobs:
           git clone --depth 1 https://github.com/horizon-rust/horizon.git /tmp/hz-up
           git clone --depth 1 https://github.com/MocLG/horizon-android.git /tmp/hz-and
           echo "Upstream HEAD: $(git -C /tmp/hz-up rev-parse --short HEAD) ($(git -C /tmp/hz-up log -1 --format=%cs))"
+          (cd /tmp/hz-up && cargo run --locked -p cargo-horizon-mod -- wasm-std crates/horizon-mod-wasm/horizon-wasm-std.wasm)
+          ls -lh /tmp/hz-up/crates/horizon-mod-wasm/horizon-wasm-std.wasm
 
           python3 - << 'EOF'
           import pathlib, shutil, importlib.util, re as _re

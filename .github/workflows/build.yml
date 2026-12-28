@@ -75,6 +75,8 @@ jobs:
             export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
           fi
           git clone --depth 1 https://github.com/MocLG/horizon-android.git /tmp/horizon-src
+          (cd /tmp/horizon-src && cargo run --locked -p cargo-horizon-mod -- wasm-std crates/horizon-mod-wasm/horizon-wasm-std.wasm)
+          ls -lh /tmp/horizon-src/crates/horizon-mod-wasm/horizon-wasm-std.wasm
           python3 .github/scripts/patch_horizon.py /tmp/horizon-src
           export CARGO_TARGET_DIR=/tmp/horizon-target
           export HORIZON_ANDROID_PROFILE=android
