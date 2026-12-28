@@ -1080,6 +1080,203 @@ pub(super) fn system_name_servers() -> Vec<SocketAddr> {
     p.write_text(src.replace(old_fn, new_fn, 1), encoding="utf-8")
 
 
+def patch_wasm_host(root: pathlib.Path) -> None:
+    # 1. Force Wasmtime Pulley bytecode interpreter on Android (avoids SELinux W^X / PROT_EXEC JIT blocks)
+    rt = root / "crates/horizon-mod-wasm/src/runtime.rs"
+    rt_src = rt.read_text(encoding="utf-8")
+    if 'config.target("pulley64")' not in rt_src:
+        anchor = "    config.epoch_interruption(ENGINE_CONFIG.1);"
+        assert anchor in rt_src, "engine_config anchor not found in horizon-mod-wasm/src/runtime.rs"
+        rt_src = rt_src.replace(
+            anchor,
+            anchor
+            + '\n    #[cfg(target_os = "android")]\n'
+            + '    if let Err(error) = config.target("pulley64") {\n'
+            + '        log::warn!("Horizon wasm: failed to select pulley64 interpreter target: {error}");\n'
+            + '    }',
+            1,
+        )
+        rt.write_text(rt_src, encoding="utf-8")
+
+    # 2. Skip compile_child subprocess on Android (current_exe() is app_process64, not the Rust cdylib);
+    #    compile in-process with Module::new(engine, bytes) using Pulley bytecode.
+    mc = root / "crates/horizon-mod-wasm/src/module_cache.rs"
+    mc_src = mc.read_text(encoding="utf-8")
+    if 'target_os = "android"' not in mc_src:
+        old_disabled = (
+            "        if let Some(why) = &self.disabled {\n"
+            "            #[cfg(unix)]\n"
+            "            if let Some((_, timeout)) = child.as_ref() {"
+        )
+        new_disabled = (
+            "        if let Some(why) = &self.disabled {\n"
+            '            #[cfg(all(unix, not(target_os = "android")))]\n'
+            "            if let Some((_, timeout)) = child.as_ref() {"
+        )
+        assert old_disabled in mc_src, "disabled compile_child anchor not found in module_cache.rs"
+        mc_src = mc_src.replace(old_disabled, new_disabled, 1)
+        mc_src = mc_src.replace(
+            "            #[cfg(not(unix))]\n            let _ = why;",
+            '            #[cfg(any(not(unix), target_os = "android"))]\n            let _ = why;',
+            1,
+        )
+        old_run = (
+            "        #[cfg(not(unix))]\n"
+            "        let _ = child;\n"
+            "        #[cfg(unix)]\n"
+            "        if let Some((command, timeout)) = child {"
+        )
+        new_run = (
+            '        #[cfg(any(not(unix), target_os = "android"))]\n'
+            "        let _ = child;\n"
+            '        #[cfg(all(unix, not(target_os = "android")))]\n'
+            "        if let Some((command, timeout)) = child {"
+        )
+        assert old_run in mc_src, "compile_child run anchor not found in module_cache.rs"
+        mc_src = mc_src.replace(old_run, new_run, 1)
+        mc.write_text(mc_src, encoding="utf-8")
+
+    # 3. Add horizon-mod-wasm + mod_platform (horizon-mod-api) as Android-only deps on horizon-client
+    #    (no dependency cycle: horizon-mod-wasm does not depend on horizon-client).
+    cargo_p = root / "crates/horizon-client/Cargo.toml"
+    cargo_src = cargo_p.read_text(encoding="utf-8")
+    marker = '[target.\'cfg(target_os = "android")\'.dependencies]'
+    add_lines = []
+    if 'horizon-mod-wasm = { path = "../horizon-mod-wasm" }' not in cargo_src:
+        add_lines.append('horizon-mod-wasm = { path = "../horizon-mod-wasm" }')
+    if 'mod_platform = { package = "horizon-mod-api", path = "../horizon-mod-api" }' not in cargo_src:
+        add_lines.append('mod_platform = { package = "horizon-mod-api", path = "../horizon-mod-api" }')
+    if add_lines:
+        if marker in cargo_src:
+            idx = cargo_src.index(marker) + len(marker)
+            cargo_src = cargo_src[:idx] + "\n" + "\n".join(add_lines) + cargo_src[idx:]
+        else:
+            cargo_src += "\n\n" + marker + "\n" + "\n".join(add_lines) + "\n"
+        cargo_p.write_text(cargo_src, encoding="utf-8")
+
+    # 4. Detect 26.3 vs 26.4.1 APIs cleanly from horizon-mod-wasm/src/lib.rs & horizon-mod-host/src/loading.rs
+    wasm_lib = (root / "crates/horizon-mod-wasm/src/lib.rs").read_text(encoding="utf-8")
+    is_2641 = "pub fn publish(self)" in wasm_lib
+    loading_src = (root / "crates/horizon-mod-host/src/loading.rs").read_text(encoding="utf-8")
+    has_trace_slots = "profiler_trace_set:" in loading_src
+
+    extra_slots = (
+        "                profiler_rotate: mod_platform::__private::profiler::rotate,\n"
+        "                profiler_trace_set: mod_platform::__private::profiler::trace_set,\n"
+        "                profiler_trace_take: mod_platform::__private::profiler::trace_take,\n"
+        "                profiler_set_turn: mod_platform::__private::profiler::set_turn,\n"
+        if has_trace_slots
+        else ""
+    )
+
+    if is_2641:
+        load_and_install = (
+            "            let (wasm, _packages) = horizon_mod_wasm::load_installed(\n"
+            "                launch,\n"
+            "                &crate::logging::player_dir(),\n"
+            "                &[],\n"
+            "                &[],\n"
+            "                &[],\n"
+            "            );\n"
+            '            log::info!("Horizon wasm: discovered {} mod(s), {} refused", wasm.manifests().len(), wasm.refused.len());\n'
+            "            for m in wasm.manifests() {\n"
+            '                log::info!("Horizon wasm: loaded mod {} v{}", m.id, m.version);\n'
+            "            }\n"
+            "            for (id, why) in &wasm.refused {\n"
+            '                log::warn!("Horizon wasm: refused mod {id}: {why:?}");\n'
+            "            }\n"
+            "            if let Err(refused) = wasm.initialize(&[]) {\n"
+            "                for (id, why) in refused {\n"
+            '                    log::warn!("Horizon wasm: init failed for {id}: {why:?}");\n'
+            "                }\n"
+            "            }\n"
+            "            let entries = wasm.publish();\n"
+            '            log::info!("Horizon wasm: installed {} mod entry/entries (pulley64)", entries.len());\n'
+            "            mod_platform::__private::install(entries.into());\n"
+        )
+    else:
+        load_and_install = (
+            "            let mut wasm = horizon_mod_wasm::load_installed(\n"
+            "                launch,\n"
+            "                &crate::logging::player_dir(),\n"
+            "            );\n"
+            '            log::info!("Horizon wasm: discovered {} mod(s), {} refused", wasm.manifests.len(), wasm.refused.len());\n'
+            "            for m in &wasm.manifests {\n"
+            '                log::info!("Horizon wasm: loaded mod {} v{}", m.id, m.version);\n'
+            "            }\n"
+            "            for (id, why) in &wasm.refused {\n"
+            '                log::warn!("Horizon wasm: refused mod {id}: {why:?}");\n'
+            "            }\n"
+            "            if let Err(refused) = wasm.initialize(&[]) {\n"
+            "                for (id, why) in refused {\n"
+            '                    log::warn!("Horizon wasm: init failed for {id}: {why:?}");\n'
+            "                }\n"
+            "            }\n"
+            "            let entries = std::mem::take(&mut wasm.mods);\n"
+            '            log::info!("Horizon wasm: installed {} mod entry/entries (pulley64)", entries.len());\n'
+            "            mod_platform::__private::install(entries.into());\n"
+        )
+
+    # 5. Add init_wasm_mods() into crates/horizon-client/src/android/mod.rs
+    mod_p = root / "crates/horizon-client/src/android/mod.rs"
+    mod_src = mod_p.read_text(encoding="utf-8")
+    if "pub(crate) fn init_wasm_mods(" not in mod_src:
+        mod_src += (
+            "\npub(crate) fn init_wasm_mods(launch: &horizon_mod_package::selection::LaunchArguments) {\n"
+            "    static ONCE: std::sync::Once = std::sync::Once::new();\n"
+            "    ONCE.call_once(|| {\n"
+            '        log::info!("Horizon wasm: initializing in-process Pulley host (game_dir={})", launch.context.game_dir.display());\n'
+            "        if let Err(error) = mod_platform::__private::initialize() {\n"
+            '            log::warn!("Horizon wasm: mod instrumentation unavailable: {error}");\n'
+            "            return;\n"
+            "        }\n"
+            "        let _ = horizon_engine_slots::install_platform(horizon_engine_slots::Platform {\n"
+            "            install_packages: mod_platform::__private::install_packages,\n"
+            "            install_registration_data: mod_platform::__private::install_registration_data,\n"
+            "            install_parts: mod_platform::__private::install_parts,\n"
+            "            profiler_is_enabled: mod_platform::__private::profiler::is_enabled,\n"
+            "            profiler_start: mod_platform::__private::profiler::start,\n"
+            "            profiler_stop: mod_platform::__private::profiler::stop,\n"
+            "            profiler_summary: mod_platform::__private::profiler::summary,\n"
+            "            profiler_firefox_profile: mod_platform::__private::profiler::firefox_profile,\n"
+            f"{extra_slots}"
+            "        });\n"
+            "        crate::entry::install_client_hooks();\n"
+            "        {\n"
+            f"{load_and_install}"
+            "        }\n"
+            "    });\n"
+            "}\n"
+        )
+        mod_p.write_text(mod_src, encoding="utf-8")
+
+    # 6. Call crate::android::init_wasm_mods(&launch) inside AndroidGame::start
+    ga_candidates = [
+        root / "crates/horizon-client/src/game/android.rs",
+        root / "crates/horizon-client/src/game/runtime/android.rs",
+    ]
+    ga_patched = False
+    for ga_p in ga_candidates:
+        if not ga_p.is_file():
+            continue
+        ga_src = ga_p.read_text(encoding="utf-8")
+        if "init_wasm_mods(&launch)" in ga_src:
+            ga_patched = True
+            break
+        anchor = "        let options = Options::read(Options::validate(launch)?."
+        if anchor in ga_src:
+            ga_src = ga_src.replace(
+                anchor,
+                "        crate::android::init_wasm_mods(&launch);\n" + anchor,
+                1,
+            )
+            ga_p.write_text(ga_src, encoding="utf-8")
+            ga_patched = True
+            break
+    assert ga_patched, "Options::validate(launch) anchor not found in game/**/android.rs"
+    print(f"[PATCH OK] patch_wasm_host (is_2641={is_2641}, has_trace_slots={has_trace_slots})")
+
+
 def main() -> None:
     root = pathlib.Path(sys.argv[1]).resolve()
     patch_mod_rs(root)
@@ -1091,7 +1288,8 @@ def main() -> None:
     patch_game_android_rs(root)
     patch_save_rs(root)
     patch_dns_srv(root)
-    print("Successfully patched Horizon Android (AudioTrack + FCL account/skin + FCL JNI input + screen-on fix + Android save lock + DNS SRV + no launcher UI)!")
+    patch_wasm_host(root)
+    print("Successfully patched Horizon Android (AudioTrack + FCL account/skin + FCL JNI input + screen-on fix + Android save lock + DNS SRV + WASM Pulley host + no launcher UI)!")
 
 
 if __name__ == "__main__":

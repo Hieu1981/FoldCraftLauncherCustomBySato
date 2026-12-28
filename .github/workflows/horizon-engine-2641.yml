@@ -387,6 +387,8 @@ jobs:
               raise
           finally:
               tmp_ga.unlink(missing_ok=True)
+          mod.patch_wasm_host(up)
+          print('[PATCH OK] patch_wasm_host (in-process Pulley WASM mod host!)')
           # Android runs inside a single private app sandbox; flock/OFD locks on session.lock can
           # spuriously fail or self-conflict between world creation and the integrated server thread.
           sl_p = up / 'crates/horizon-world/src/session_lock.rs'
