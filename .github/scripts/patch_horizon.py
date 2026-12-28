@@ -1185,7 +1185,6 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             "            for (id, why) in &wasm.refused {\n"
             '                wlog(format!("Horizon wasm: refused mod {id}: {why:?}"));\n'
             "            }\n"
-            "            flush_diag(&diag);\n"
             "            if let Err(refused) = wasm.initialize(&[]) {\n"
             "                for (id, why) in refused {\n"
             '                    wlog(format!("Horizon wasm: init failed for {id}: {why:?}"));\n'
@@ -1208,7 +1207,6 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             "            for (id, why) in &wasm.refused {\n"
             '                wlog(format!("Horizon wasm: refused mod {id}: {why:?}"));\n'
             "            }\n"
-            "            flush_diag(&diag);\n"
             "            if let Err(refused) = wasm.initialize(&[]) {\n"
             "                for (id, why) in refused {\n"
             '                    wlog(format!("Horizon wasm: init failed for {id}: {why:?}"));\n'
@@ -1232,9 +1230,7 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             '            log::info!("{msg}");\n'
             '            diag.push_str(&msg);\n'
             '            diag.push(\'\\n\');\n'
-            '        };\n'
-            '        let flush_diag = |s: &str| {\n'
-            '            let _ = std::fs::write("/storage/emulated/0/FCL/log/horizon-wasm.txt", s);\n'
+            '            let _ = std::fs::write("/storage/emulated/0/FCL/log/horizon-wasm.txt", &diag);\n'
             '        };\n'
             '        let game_dir = &launch.context.game_dir;\n'
             '        wlog(format!("Horizon wasm: init (game_dir={})", game_dir.display()));\n'
@@ -1252,10 +1248,8 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             '            Ok(txt) => wlog(format!("Horizon wasm: horizon-mods.txt:\\n{txt}")),\n'
             '            Err(e) => wlog(format!("Horizon wasm: horizon-mods.txt unreadable: {e}")),\n'
             '        }\n'
-            '        flush_diag(&diag);\n'
             "        if let Err(error) = mod_platform::__private::initialize() {\n"
             '            wlog(format!("Horizon wasm: mod instrumentation unavailable: {error}"));\n'
-            '            flush_diag(&diag);\n'
             "            return;\n"
             "        }\n"
             "        let _ = horizon_engine_slots::install_platform(horizon_engine_slots::Platform {\n"
@@ -1275,7 +1269,6 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             '            wlog(format!("Horizon wasm: mod_platform::mods().len()={}", mod_platform::__private::mods().len()));\n'
             '            let _ = horizon_engine_slots::seal();\n'
             '            wlog("Horizon wasm: done".to_owned());\n'
-            '            flush_diag(&diag);\n'
             "        }\n"
             "    });\n"
             "}\n"
