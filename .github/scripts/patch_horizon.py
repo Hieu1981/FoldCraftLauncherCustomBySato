@@ -1180,6 +1180,76 @@ def patch_wasm_host(root: pathlib.Path) -> None:
     else:
         print(f"[PATCH SKIP] horizon-wasm-std.wasm present={wasm_std_file.is_file()}")
 
+    # 4b. Android uses Pulley64 interpreter (heap-allocated frames, not large native C stacks) and
+    #     target_os="android" is not in horizon-guest-stack's linux cfg; skip GuestStackUnavailable.
+    gs_p = root / "crates/horizon-guest-stack/src/lib.rs"
+    gs_src = gs_p.read_text(encoding="utf-8")
+    if 'target_os = "android"' not in gs_src:
+        old_gs_263 = (
+            '    #[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]\n'
+            '    return Err("GuestStackUnavailable: stack inspection is unsupported on this platform");\n'
+            '    #[cfg(any(target_os = "linux", target_vendor = "apple", windows))]\n'
+            '    Ok(())'
+        )
+        old_gs_2641 = (
+            "    #[cfg(not(any(\n"
+            '        target_os = "linux",\n'
+            '        target_os = "freebsd",\n'
+            '        target_vendor = "apple",\n'
+            "        windows\n"
+            "    )))]\n"
+            "    return Err((\n"
+            "        usize::MAX,\n"
+            '        "GuestStackUnavailable: stack inspection is unsupported on this platform",\n'
+            "    ));\n"
+            "    #[cfg(any(\n"
+            '        target_os = "linux",\n'
+            '        target_os = "freebsd",\n'
+            '        target_vendor = "apple",\n'
+            "        windows\n"
+            "    ))]\n"
+            "    Ok(enough_from)"
+        )
+        if old_gs_263 in gs_src:
+            gs_src = gs_src.replace(
+                old_gs_263,
+                '    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows)))]\n'
+                '    return Err("GuestStackUnavailable: stack inspection is unsupported on this platform");\n'
+                '    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple", windows))]\n'
+                "    Ok(())",
+                1,
+            )
+            gs_p.write_text(gs_src, encoding="utf-8")
+            print("[PATCH OK] horizon-guest-stack Android bypass (26.3)")
+        elif old_gs_2641 in gs_src:
+            gs_src = gs_src.replace(
+                old_gs_2641,
+                "    #[cfg(not(any(\n"
+                '        target_os = "linux",\n'
+                '        target_os = "android",\n'
+                '        target_os = "freebsd",\n'
+                '        target_vendor = "apple",\n'
+                "        windows\n"
+                "    )))]\n"
+                "    return Err((\n"
+                "        usize::MAX,\n"
+                '        "GuestStackUnavailable: stack inspection is unsupported on this platform",\n'
+                "    ));\n"
+                "    #[cfg(any(\n"
+                '        target_os = "linux",\n'
+                '        target_os = "android",\n'
+                '        target_os = "freebsd",\n'
+                '        target_vendor = "apple",\n'
+                "        windows\n"
+                "    ))]\n"
+                "    Ok(enough_from)",
+                1,
+            )
+            gs_p.write_text(gs_src, encoding="utf-8")
+            print("[PATCH OK] horizon-guest-stack Android bypass (26.4.1)")
+        else:
+            raise AssertionError("GuestStackUnavailable anchor not found in horizon-guest-stack/src/lib.rs")
+
     # 5. Detect 26.3 vs 26.4.1 APIs cleanly from horizon-mod-wasm/src/lib.rs & horizon-mod-host/src/loading.rs
     is_2641 = "pub fn publish(self)" in wasm_lib
     loading_src = (root / "crates/horizon-mod-host/src/loading.rs").read_text(encoding="utf-8")
