@@ -1362,15 +1362,14 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             "        {\n"
             f"{load_and_install}"
             '            wlog(format!("Horizon wasm: mod_platform::mods().len()={}", mod_platform::__private::mods().len()));\n'
-            '            let _ = horizon_engine_slots::seal();\n'
-            '            wlog("Horizon wasm: done".to_owned());\n'
+            '            wlog("Horizon wasm: load complete (awaiting registration phase)".to_owned());\n'
             "        }\n"
             "    });\n"
             "}\n"
         )
         mod_p.write_text(mod_src, encoding="utf-8")
 
-    # 6. Call crate::android::init_wasm_mods(&launch) inside AndroidGame::start
+    # 6. Call crate::android::init_wasm_mods(&launch) + desktop Registration/Setup phase inside AndroidGame::start
     ga_candidates = [
         root / "crates/horizon-client/src/game/android.rs",
         root / "crates/horizon-client/src/game/runtime/android.rs",
@@ -1380,16 +1379,57 @@ def patch_wasm_host(root: pathlib.Path) -> None:
         if not ga_p.is_file():
             continue
         ga_src = ga_p.read_text(encoding="utf-8")
-        if "init_wasm_mods(&launch)" in ga_src:
+        if "horizon_engine_slots::seal()" in ga_src:
             ga_patched = True
             break
         anchor = "        let options = Options::read(Options::validate(launch)?."
         if anchor in ga_src:
-            ga_src = ga_src.replace(
-                anchor,
-                "        crate::android::init_wasm_mods(&launch);\n" + anchor,
-                1,
-            )
+            if "init_wasm_mods(&launch)" not in ga_src:
+                ga_src = ga_src.replace(
+                    anchor,
+                    "        crate::android::init_wasm_mods(&launch);\n" + anchor,
+                    1,
+                )
+            vr_anchor = "        let vanilla_root = options.resources.clone();"
+            if vr_anchor in ga_src:
+                reg_block = (
+                    vr_anchor
+                    + "\n        {\n"
+                    + "            let mod_phase = mod_api::__private::PhaseOwner::new(mod_api::__private::ModPhase::Packages);\n"
+                    + "            let _ = api_values::install_packages(options.mods.native.packages(), &options.mods.selected);\n"
+                    + "            if let Err(e) = mods::install_registration_data(&vanilla_root) {\n"
+                    + '                log::warn!("Horizon wasm: install_registration_data: {e}");\n'
+                    + "            }\n"
+                    + "            let _ = horizon_engine_slots::seal();\n"
+                    + "            if let Err(e) = mod_phase.advance(mod_api::__private::ModPhase::Registration) {\n"
+                    + '                log::warn!("Horizon wasm: advance(Registration): {e}");\n'
+                    + "            }\n"
+                    + "            if let Err(e) = crate::game::part_admission::admit_parts(mod_api::__private::mods()) {\n"
+                    + '                log::warn!("Horizon wasm: admit_parts: {e}");\n'
+                    + "            }\n"
+                    + "            let _ = mods::register_components(&vanilla_root);\n"
+                    + "            mods::register_standalone_models(options.execution_role);\n"
+                    + "            mods::register_layer_definitions(options.execution_role, &vanilla_root);\n"
+                    + "            mods::register_debug_entries(options.execution_role);\n"
+                    + "            mods::register_gui_layers(options.execution_role);\n"
+                    + "            mods::register_map_decoration_types();\n"
+                    + "            mods::register_range_select_item_model_properties(options.execution_role);\n"
+                    + "            mods::register_select_item_model_properties(options.execution_role);\n"
+                    + "            mods::register_resource_sources(options.execution_role);\n"
+                    + "            mods::register_enchantment_damage_effects();\n"
+                    + "            mods::register_client_presentations(options.execution_role);\n"
+                    + "            mods::register_meshing(options.execution_role);\n"
+                    + "            mods::register_particles(options.execution_role);\n"
+                    + "            if let Err(e) = mods::freeze_declarations() {\n"
+                    + '                log::warn!("Horizon wasm: freeze_declarations: {e}");\n'
+                    + "            }\n"
+                    + "            if let Err(e) = mod_phase.advance(mod_api::__private::ModPhase::Setup) {\n"
+                    + '                log::warn!("Horizon wasm: advance(Setup): {e}");\n'
+                    + "            }\n"
+                    + '            log::info!("Horizon wasm: registration & setup phase complete");\n'
+                    + "        }"
+                )
+                ga_src = ga_src.replace(vr_anchor, reg_block, 1)
             ga_p.write_text(ga_src, encoding="utf-8")
             ga_patched = True
             break
