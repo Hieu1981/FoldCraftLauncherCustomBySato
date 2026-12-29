@@ -802,6 +802,10 @@ public class HorizonActivity extends NativeActivity {
                                     statusView.setText("Đang tải giao diện trò chơi...");
                                 } else if (tail.contains("Horizon: resources loaded")) {
                                     statusView.setText("Đang chuẩn bị trình kết xuất đồ họa...");
+                                } else if (tail.contains("Horizon wasm: registration & setup phase complete")) {
+                                    statusView.setText("Đã nạp mod, đang khởi tạo đồ họa...");
+                                } else if (tail.contains("Horizon wasm: init") || tail.contains("horizon-mods/ entries")) {
+                                    statusView.setText("Đang biên dịch & nạp mod Horizon...");
                                 }
                             }
                         }

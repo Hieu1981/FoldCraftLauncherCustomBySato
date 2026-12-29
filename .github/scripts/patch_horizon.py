@@ -1097,6 +1097,15 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             1,
         )
         rt.write_text(rt_src, encoding="utf-8")
+    rt_src = rt.read_text(encoding="utf-8")
+    if "0 => 100," in rt_src:
+        rt_src = rt_src.replace(
+            "0 => 100,",
+            '0 => if cfg!(target_os = "android") { 4000 } else { 100 },',
+            1,
+        )
+        rt.write_text(rt_src, encoding="utf-8")
+        print("[PATCH OK] Raised Android WASM epoch_deadline 100ms -> 4000ms")
 
     # 2. Skip compile_child subprocess on Android (current_exe() is app_process64, not the Rust cdylib);
     #    compile in-process with Module::new(engine, bytes) using Pulley bytecode.
