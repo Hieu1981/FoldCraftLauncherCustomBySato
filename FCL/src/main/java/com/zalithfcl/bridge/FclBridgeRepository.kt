@@ -2386,10 +2386,12 @@ class FclBridgeRepository(private val context: Context) {
                 return
             }
         }
+        val activeMcVer = getHorizonGameVersion(versionId)
+        val pluginSoFile = com.zalithfcl.horizon.HorizonEngineManager.getInstalledPluginSoFile(activityContext, activeMcVer)
         val nativeDir = activityContext.applicationInfo.nativeLibraryDir
         val horizonLib = File(nativeDir, "libhorizon.so")
-        if (!horizonLib.exists()) {
-            toast("Bản dựng này chưa nhúng thư viện Horizon (libhorizon.so).")
+        if (pluginSoFile == null && !horizonLib.exists()) {
+            toast("Chưa cài plugin Horizon Engine cho MC $activeMcVer.")
             return
         }
         runCatching {
