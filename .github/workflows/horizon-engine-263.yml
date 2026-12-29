@@ -40,7 +40,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/horizon-target /tmp/plugin/lib/arm64-v8a
           if [ ! -d "$ANDROID_HOME/ndk/27.0.12077973" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" >/dev/null
+            (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" >/dev/null
           fi
           if [ -d "$ANDROID_HOME/ndk/27.0.12077973" ]; then
             export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
