@@ -120,6 +120,12 @@ jobs:
               up_in += '\n\n' + block + '\n'
               up_in_p.write_text(up_in, encoding='utf-8')
 
+          cb_p = up / 'crates/horizon-client-input/src/clipboard.rs'
+          cb_txt = cb_p.read_text(encoding='utf-8')
+          if 'fn for_session(' not in cb_txt:
+              cb_txt += '\nimpl SystemClipboard {\n    pub fn for_session(_isolated: bool) -> Self { Self::default() }\n}\n'
+              cb_p.write_text(cb_txt, encoding='utf-8')
+
           # 3. Visibility & compat shims
           pm = up / 'crates/horizon-client/src/game/interface/pad_menu.rs'
           pm_txt = pm.read_text(encoding='utf-8')
