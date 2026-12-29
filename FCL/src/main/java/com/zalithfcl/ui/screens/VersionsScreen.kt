@@ -1012,7 +1012,7 @@ private fun VersionSettingsView(
                         // Official Horizon Rust Registry Browser (paginated, 5 items/page) + Installed Manager
                         val hzScope = rememberCoroutineScope()
                         var hzKind by remember(versionId) { mutableStateOf("shader") }
-                        var hzGameVer by remember(versionId) { mutableStateOf("all") }
+                        val hzActiveMcVer = remember(versionId) { repository.getHorizonGameVersion(versionId) }
                         var hzQuery by remember(versionId) { mutableStateOf("") }
                         var hzPage by remember(versionId) { mutableStateOf(0) }
                         var hzItems by remember(versionId) { mutableStateOf<List<FclBridgeRepository.HorizonRegistryItem>>(emptyList()) }
@@ -1131,19 +1131,12 @@ private fun VersionSettingsView(
                                 .onFailure { hzError = it.message ?: UiI18n.tr("Không tải được kho Horizon", "Failed to load Horizon registry") }
                         }
 
-                        val hzAvailableVers = remember(hzItems, hzKind) {
-                            hzItems.asSequence()
-                                .filter { it.kind == hzKind && it.gameVersion.isNotBlank() }
-                                .map { it.gameVersion }
-                                .distinct()
-                                .sorted()
-                                .toList()
-                        }
-                        val filteredHz = remember(hzItems, hzKind, hzGameVer, hzQuery) {
+                        val filteredHz = remember(hzItems, hzKind, hzActiveMcVer, hzQuery) {
                             val q = hzQuery.trim().lowercase()
+                            val filterByMc = hzKind == "mod" || hzKind == "modpack"
                             hzItems.filter { item ->
                                 item.kind == hzKind &&
-                                    (hzGameVer == "all" || item.gameVersion.isBlank() || item.gameVersion == hzGameVer) &&
+                                    (!filterByMc || item.gameVersion.isBlank() || item.gameVersion == hzActiveMcVer) &&
                                     (q.isBlank() ||
                                         item.name.lowercase().contains(q) ||
                                         item.summary.lowercase().contains(q) ||
@@ -1376,36 +1369,10 @@ private fun VersionSettingsView(
                                             selected = hzKind == kindKey,
                                             onClick = {
                                                 hzKind = kindKey
-                                                hzGameVer = "all"
                                                 hzPage = 0
                                             },
                                             label = { Text(label) }
                                         )
-                                    }
-                                }
-                                if (hzAvailableVers.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        FilterChip(
-                                            selected = hzGameVer == "all",
-                                            onClick = {
-                                                hzGameVer = "all"
-                                                hzPage = 0
-                                            },
-                                            label = { Text(tr("Tất cả MC", "All MC")) }
-                                        )
-                                        hzAvailableVers.forEach { gv ->
-                                            FilterChip(
-                                                selected = hzGameVer == gv,
-                                                onClick = {
-                                                    hzGameVer = gv
-                                                    hzPage = 0
-                                                },
-                                                label = { Text("MC $gv") }
-                                            )
-                                        }
                                     }
                                 }
                                 OutlinedTextField(

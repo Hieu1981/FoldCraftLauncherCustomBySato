@@ -39,7 +39,7 @@ data class HorizonEngineEntry(
  */
 object HorizonEngineManager {
     private const val REGISTRY_URL =
-        "https://raw.githubusercontent.com/Hieu1981/FoldCraftLauncherCustomBySato/horizon-26.4.1/horizon-engines.json"
+        "https://raw.githubusercontent.com/Hieu1981/FoldCraftLauncherCustomBySato/zalith2-ui/horizon-engines.json"
     private const val MOJANG_MANIFEST_V2_URL =
         "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
     private const val CACHE_FILE = "horizon-engines-cache.json"
@@ -49,10 +49,10 @@ object HorizonEngineManager {
         listOf(
             HorizonEngineEntry(
                 mcVersion = "26.3",
-                engineVersion = "26.3-builtin",
-                packageName = "builtin",
-                apkUrl = "",
-                sizeMb = 0
+                engineVersion = "26.3-beta.1",
+                packageName = "com.tungsten.fcl.horizon.v26_3",
+                apkUrl = "https://github.com/Hieu1981/FoldCraftLauncherCustomBySato/releases/download/horizon-engine-26.3/horizon-engine-26.3-arm64-v8a.apk",
+                sizeMb = 120
             )
         )
     )
@@ -134,7 +134,16 @@ object HorizonEngineManager {
             )
         }
         if (out.none { it.mcVersion == "26.3" }) {
-            out.add(0, HorizonEngineEntry("26.3", "26.3-builtin", "builtin", "", 0))
+            out.add(
+                0,
+                HorizonEngineEntry(
+                    "26.3",
+                    "26.3-beta.1",
+                    "com.tungsten.fcl.horizon.v26_3",
+                    "https://github.com/Hieu1981/FoldCraftLauncherCustomBySato/releases/download/horizon-engine-26.3/horizon-engine-26.3-arm64-v8a.apk",
+                    120
+                )
+            )
         }
         out
     }.getOrNull()

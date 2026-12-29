@@ -316,13 +316,16 @@ public class HorizonActivity extends NativeActivity {
                 android.util.Log.i("HorizonActivity", "Loaded bundled Horizon engine (" + activeMcVersion + ")");
             }
         } catch (Throwable t) {
-            android.util.Log.e("HorizonActivity", "Failed to load Horizon plugin engine, falling back to bundled 26.3", t);
+            android.util.Log.e("HorizonActivity", "Failed to load Horizon engine plugin for MC " + activeMcVersion, t);
             activePluginSo = null;
             pluginClassLoader = null;
-            try {
-                System.loadLibrary("horizon");
-            } catch (Throwable ignored) {
-            }
+            android.widget.Toast.makeText(
+                this,
+                "Chưa cài plugin Horizon Engine cho MC " + activeMcVersion + "!",
+                android.widget.Toast.LENGTH_LONG
+            ).show();
+            finish();
+            return;
         }
         exportActiveDnsServers();
         final Thread.UncaughtExceptionHandler prevHandler = Thread.getDefaultUncaughtExceptionHandler();

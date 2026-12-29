@@ -50,7 +50,7 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: Cache Cargo & Horizon target
+      - name: Cache Cargo (java-launcher)
         if: matrix.arch == 'arm64'
         uses: actions/cache@v4
         with:
@@ -60,11 +60,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             /tmp/horizon-target
-          key: horizon-ndk27-arm64-${{ hashFiles('.github/scripts/patch_horizon.py') }}
-          restore-keys: |
-            horizon-ndk27-arm64-
+          key: horizon-java-launcher-arm64-${{ runner.os }}
 
-      - name: Build patched Horizon Rust engine & fetch assets (arm64-v8a)
+      - name: Build Horizon java-launcher & fetch shared assets (arm64-v8a)
         if: matrix.arch == 'arm64'
         run: |
           mkdir -p FCL/src/main/jniLibs/arm64-v8a FCL/src/main/assets /tmp/horizon_extract /tmp/horizon-target
@@ -75,135 +73,10 @@ jobs:
             export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.0.12077973"
           fi
           git clone --depth 1 https://github.com/MocLG/horizon-android.git /tmp/horizon-src
-          (cd /tmp/horizon-src && cargo run --locked -p cargo-horizon-mod -- wasm-std crates/horizon-mod-wasm/horizon-wasm-std.wasm)
-          ls -lh /tmp/horizon-src/crates/horizon-mod-wasm/horizon-wasm-std.wasm
-          python3 .github/scripts/patch_horizon.py /tmp/horizon-src
           export CARGO_TARGET_DIR=/tmp/horizon-target
           export HORIZON_ANDROID_PROFILE=android
           export HORIZON_ANDROID_JOBS=4
-          export HORIZON_MSA_CLIENT_ID="5be5d759-7f2f-4790-be62-438977cdc7a5"
           . /tmp/horizon-src/android/tools/env.sh
-          cat > /tmp/tls_shim.c << 'EOF'
-          #include <errno.h>
-          #include <pthread.h>
-          #include <stdlib.h>
-          #include <stdint.h>
-
-          #define VIRT_KEY_BASE 0x100000
-          #define MAX_VIRT_KEYS 4096
-
-          extern int __real_pthread_key_create(pthread_key_t *key, void (*dtor)(void *));
-          extern int __real_pthread_key_delete(pthread_key_t key);
-          extern void *__real_pthread_getspecific(pthread_key_t key);
-          extern int __real_pthread_setspecific(pthread_key_t key, const void *value);
-
-          static pthread_once_t g_once = PTHREAD_ONCE_INIT;
-          static pthread_key_t g_master_key;
-          static int g_master_ok = 0;
-
-          static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-          static int g_in_use[MAX_VIRT_KEYS];
-          static void (*g_dtors[MAX_VIRT_KEYS])(void *);
-
-          static void virt_tls_dtor(void *ptr) {
-              void **table = (void **)ptr;
-              if (!table) return;
-              for (int pass = 0; pass < 4; pass++) {
-                  int called = 0;
-                  for (int i = 0; i < MAX_VIRT_KEYS; i++) {
-                      void *val = table[i];
-                      if (!val) continue;
-                      void (*dtor)(void *) = NULL;
-                      pthread_mutex_lock(&g_lock);
-                      if (g_in_use[i]) dtor = g_dtors[i];
-                      pthread_mutex_unlock(&g_lock);
-                      if (dtor) {
-                          table[i] = NULL;
-                          dtor(val);
-                          called = 1;
-                      }
-                  }
-                  if (!called) break;
-              }
-              free(table);
-          }
-
-          static void init_master(void) {
-              if (__real_pthread_key_create(&g_master_key, virt_tls_dtor) == 0) {
-                  g_master_ok = 1;
-              }
-          }
-
-          int __wrap_pthread_key_create(pthread_key_t *key, void (*dtor)(void *)) {
-              pthread_once(&g_once, init_master);
-              if (!g_master_ok) {
-                  return __real_pthread_key_create(key, dtor);
-              }
-              pthread_mutex_lock(&g_lock);
-              for (int i = 0; i < MAX_VIRT_KEYS; i++) {
-                  if (!g_in_use[i]) {
-                      g_in_use[i] = 1;
-                      g_dtors[i] = dtor;
-                      pthread_mutex_unlock(&g_lock);
-                      *key = (pthread_key_t)(VIRT_KEY_BASE + i);
-                      return 0;
-                  }
-              }
-              pthread_mutex_unlock(&g_lock);
-              return __real_pthread_key_create(key, dtor);
-          }
-
-          int __wrap_pthread_key_delete(pthread_key_t key) {
-              int idx = (int)key - VIRT_KEY_BASE;
-              if (idx >= 0 && idx < MAX_VIRT_KEYS) {
-                  pthread_mutex_lock(&g_lock);
-                  g_in_use[idx] = 0;
-                  g_dtors[idx] = NULL;
-                  pthread_mutex_unlock(&g_lock);
-                  return 0;
-              }
-              return __real_pthread_key_delete(key);
-          }
-
-          void *__wrap_pthread_getspecific(pthread_key_t key) {
-              int idx = (int)key - VIRT_KEY_BASE;
-              if (idx >= 0 && idx < MAX_VIRT_KEYS) {
-                  if (!g_master_ok) return NULL;
-                  void **table = (void **)__real_pthread_getspecific(g_master_key);
-                  return table ? table[idx] : NULL;
-              }
-              return __real_pthread_getspecific(key);
-          }
-
-          int __wrap_pthread_setspecific(pthread_key_t key, const void *value) {
-              int idx = (int)key - VIRT_KEY_BASE;
-              if (idx >= 0 && idx < MAX_VIRT_KEYS) {
-                  if (!g_master_ok) return EINVAL;
-                  void **table = (void **)__real_pthread_getspecific(g_master_key);
-                  if (!table) {
-                      if (!value) return 0;
-                      table = (void **)calloc(MAX_VIRT_KEYS, sizeof(void *));
-                      if (!table) return ENOMEM;
-                      int rc = __real_pthread_setspecific(g_master_key, table);
-                      if (rc != 0) {
-                          free(table);
-                          return rc;
-                      }
-                  }
-                  table[idx] = (void *)value;
-                  return 0;
-              }
-              return __real_pthread_setspecific(key, value);
-          }
-          EOF
-          "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" -O2 -fPIC -c /tmp/tls_shim.c -o /tmp/tls_shim.o
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,--wrap=pthread_key_create -C link-arg=-Wl,--wrap=pthread_key_delete -C link-arg=-Wl,--wrap=pthread_getspecific -C link-arg=-Wl,--wrap=pthread_setspecific -C link-arg=/tmp/tls_shim.o" \
-          cargo build --manifest-path /tmp/horizon-src/Cargo.toml -p horizon-client --example horizon \
-            --target aarch64-linux-android --profile android -j 4 \
-            --no-default-features --features android,system-allocator
-          STRIP_BIN="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          "$STRIP_BIN" --strip-debug -o FCL/src/main/jniLibs/arm64-v8a/libhorizon.so \
-            /tmp/horizon-target/aarch64-linux-android/android/examples/libhorizon.so
           cargo build --manifest-path /tmp/horizon-src/android/java-launcher/Cargo.toml \
             --release --target aarch64-linux-android -j 4
           LAUNCHER_BIN="/tmp/horizon-target/aarch64-linux-android/release/horizon-java-launcher"
