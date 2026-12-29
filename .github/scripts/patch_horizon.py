@@ -816,6 +816,7 @@ def patch_game_android_rs(root: pathlib.Path) -> None:
                                 let _ = game.pad_back();
                             }
                         } else {
+                            game.socket_key_input(key, if pressed { "down" } else { "up" });
                             let _ = game.mapped_key_event(key, pressed, false);
                         }
                     }

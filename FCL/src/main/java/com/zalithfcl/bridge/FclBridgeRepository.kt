@@ -2122,7 +2122,8 @@ class FclBridgeRepository(private val context: Context) {
         val sizeBytes: Long,
         val sha256: String,
         val downloads: Long,
-        val authors: String
+        val authors: String,
+        val gameVersion: String = ""
     )
 
     @Volatile
@@ -2175,7 +2176,8 @@ class FclBridgeRepository(private val context: Context) {
                             sizeBytes = fileObj.optLong("size", 0L),
                             sha256 = fileObj.optString("sha256").lowercase(),
                             downloads = p.optLong("downloads", 0L),
-                            authors = authors
+                            authors = authors,
+                            gameVersion = v.optString("game")
                         )
                     )
                 }

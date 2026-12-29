@@ -690,8 +690,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android"
               package="com.tungsten.fcl.horizon.v26_4_1"
-              android:versionCode="6"
-              android:versionName="26.4.1-beta.5">
+              android:versionCode="7"
+              android:versionName="26.4.1-beta.6">
 
               <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -702,7 +702,7 @@ jobs:
                   android:extractNativeLibs="true"
                   android:allowBackup="false">
                   <meta-data android:name="com.tungsten.fcl.horizon.MC_VERSION" android:value="26.4.1" />
-                  <meta-data android:name="com.tungsten.fcl.horizon.ENGINE_VERSION" android:value="26.4.1-beta.5" />
+                  <meta-data android:name="com.tungsten.fcl.horizon.ENGINE_VERSION" android:value="26.4.1-beta.6" />
               </application>
           </manifest>
           XML
