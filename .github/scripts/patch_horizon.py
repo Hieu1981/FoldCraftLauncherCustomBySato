@@ -1358,6 +1358,7 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             "            profiler_firefox_profile: mod_platform::__private::profiler::firefox_profile,\n"
             f"{extra_slots}"
             "        });\n"
+            "        crate::entry::runtime_environment::capture(launch);\n"
             "        crate::entry::install_client_hooks();\n"
             "        {\n"
             f"{load_and_install}"
