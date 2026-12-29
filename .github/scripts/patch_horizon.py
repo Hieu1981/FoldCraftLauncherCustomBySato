@@ -1385,17 +1385,23 @@ def patch_wasm_host(root: pathlib.Path) -> None:
             break
         anchor = "        let options = Options::read(Options::validate(launch)?."
         if anchor in ga_src:
-            if "init_wasm_mods(&launch)" not in ga_src:
-                ga_src = ga_src.replace(
-                    anchor,
-                    "        crate::android::init_wasm_mods(&launch);\n" + anchor,
-                    1,
-                )
+            ga_src = ga_src.replace(
+                anchor,
+                "        crate::android::init_wasm_mods(&launch);\n"
+                "        let mut options = Options::read(Options::validate(launch)?.",
+                1,
+            ) if "init_wasm_mods(&launch)" not in ga_src else ga_src.replace(
+                anchor,
+                "        let mut options = Options::read(Options::validate(launch)?.",
+                1,
+            )
             vr_anchor = "        let vanilla_root = options.resources.clone();"
             if vr_anchor in ga_src:
                 reg_block = (
                     vr_anchor
                     + "\n        {\n"
+                    + "            let mod_list = horizon_mod_package::mod_list::ModList::load(&home);\n"
+                    + "            options.mods.select(&home, &mod_list.enabled);\n"
                     + "            let mod_phase = mod_api::__private::PhaseOwner::new(mod_api::__private::ModPhase::Packages);\n"
                     + "            let _ = api_values::install_packages(options.mods.native.packages(), &options.mods.selected);\n"
                     + "            if let Err(e) = mods::install_registration_data(&vanilla_root) {\n"
