@@ -2386,7 +2386,7 @@ class FclBridgeRepository(private val context: Context) {
                 return
             }
         }
-        val activeMcVer = getHorizonGameVersion(versionId)
+        val activeMcVer = getHorizonGameVersion(versionIdOverride ?: _selectedVersionName.value)
         val pluginSoFile = com.zalithfcl.horizon.HorizonEngineManager.getInstalledPluginSoFile(activityContext, activeMcVer)
         val nativeDir = activityContext.applicationInfo.nativeLibraryDir
         val horizonLib = File(nativeDir, "libhorizon.so")
