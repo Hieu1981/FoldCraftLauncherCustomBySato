@@ -1350,6 +1350,13 @@ private fun VersionSettingsView(
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    if (hzKind == "mod" || hzKind == "modpack") {
+                                        Text(
+                                            "MC $hzActiveMcVer",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                     IconButton(onClick = { hzRefreshTick++ }) {
                                         Icon(Icons.Rounded.Refresh, contentDescription = tr("Làm mới", "Refresh"))
                                     }
