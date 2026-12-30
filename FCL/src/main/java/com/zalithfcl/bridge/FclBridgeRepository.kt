@@ -1629,7 +1629,9 @@ class FclBridgeRepository(private val context: Context) {
                         .firstOrNull { obj ->
                             val draft = obj.get("draft")?.asBoolean == true
                             val t = obj.get("tag_name")?.asString.orEmpty()
-                            !draft && t.isNotBlank() && isRemoteTagNewer(t, com.tungsten.fcl.BuildConfig.VERSION_NAME)
+                            !draft && t.isNotBlank() &&
+                                !t.startsWith("horizon-engine", ignoreCase = true) &&
+                                isRemoteTagNewer(t, com.tungsten.fcl.BuildConfig.VERSION_NAME)
                         } ?: return@runCatching null
                     val tag = rel.get("tag_name")?.asString ?: return@runCatching null
                     if (respectIgnored && prefs.getString("ignore_update_mod", null) == tag) return@runCatching null
