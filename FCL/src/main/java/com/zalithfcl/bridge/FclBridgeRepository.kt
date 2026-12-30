@@ -2152,11 +2152,6 @@ class FclBridgeRepository(private val context: Context) {
                     if (kind !in setOf("shader", "shaderpack", "resourcepack", "mod", "modpack")) continue
                     val versions = p.optJSONArray("versions") ?: continue
                     if (versions.length() == 0) continue
-                    val v = versions.optJSONObject(0) ?: continue
-                    val fileObj = v.optJSONObject("file") ?: continue
-                    val url = fileObj.optString("url")
-                    val fileName = fileObj.optString("name")
-                    if (url.isBlank() || fileName.isBlank()) continue
                     val authorsArr = p.optJSONArray("authors")
                     val authors = buildString {
                         if (authorsArr != null) {
@@ -2166,22 +2161,36 @@ class FclBridgeRepository(private val context: Context) {
                             }
                         }
                     }
-                    out.add(
-                        HorizonRegistryItem(
-                            id = p.optString("id"),
-                            kind = kind,
-                            name = p.optString("name").ifBlank { p.optString("id") },
-                            summary = p.optString("summary"),
-                            version = v.optString("version"),
-                            fileName = fileName,
-                            url = url,
-                            sizeBytes = fileObj.optLong("size", 0L),
-                            sha256 = fileObj.optString("sha256").lowercase(),
-                            downloads = p.optLong("downloads", 0L),
-                            authors = authors,
-                            gameVersion = v.optString("game")
+                    val perGame = kind == "mod" || kind == "modpack"
+                    val seenGames = if (perGame) HashSet<String>() else null
+                    for (vi in 0 until versions.length()) {
+                        val v = versions.optJSONObject(vi) ?: continue
+                        val fileObj = v.optJSONObject("file") ?: continue
+                        val url = fileObj.optString("url")
+                        val fileName = fileObj.optString("name")
+                        if (url.isBlank() || fileName.isBlank()) continue
+                        val gameVer = v.optString("game")
+                        if (seenGames != null) {
+                            if (!seenGames.add(gameVer)) continue
+                        }
+                        out.add(
+                            HorizonRegistryItem(
+                                id = p.optString("id"),
+                                kind = kind,
+                                name = p.optString("name").ifBlank { p.optString("id") },
+                                summary = p.optString("summary"),
+                                version = v.optString("version"),
+                                fileName = fileName,
+                                url = url,
+                                sizeBytes = fileObj.optLong("size", 0L),
+                                sha256 = fileObj.optString("sha256").lowercase(),
+                                downloads = p.optLong("downloads", 0L),
+                                authors = authors,
+                                gameVersion = gameVer
+                            )
                         )
-                    )
+                        if (!perGame) break
+                    }
                 }
                 out.sortByDescending { it.downloads }
                 cachedHorizonRegistry = out

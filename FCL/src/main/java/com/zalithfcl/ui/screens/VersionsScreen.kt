@@ -1176,7 +1176,8 @@ private fun VersionSettingsView(
                             }
                             val lower = fileName.lowercase()
                             return hzItems.firstOrNull { item ->
-                                item.kind in allowedKinds && (
+                                item.kind in allowedKinds &&
+                                    (folder != "horizon-mods" || item.gameVersion.isBlank() || item.gameVersion == hzActiveMcVer) && (
                                     item.fileName.lowercase() == lower ||
                                     lower.startsWith("${item.id.lowercase()}-") ||
                                     lower.startsWith("${item.id.lowercase()}.")
