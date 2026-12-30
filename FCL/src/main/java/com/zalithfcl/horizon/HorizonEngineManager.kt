@@ -49,10 +49,10 @@ object HorizonEngineManager {
         listOf(
             HorizonEngineEntry(
                 mcVersion = "26.3",
-                engineVersion = "26.3-beta.1",
+                engineVersion = "26.3-beta.2",
                 packageName = "com.tungsten.fcl.horizon.v26_3",
                 apkUrl = "https://github.com/Hieu1981/FoldCraftLauncherCustomBySato/releases/download/horizon-engine-26.3/horizon-engine-26.3-arm64-v8a.apk",
-                sizeMb = 120
+                sizeMb = 125
             )
         )
     )
