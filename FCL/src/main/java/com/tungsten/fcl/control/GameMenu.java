@@ -1064,8 +1064,11 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
                 gameItemBar.setVisibility(View.GONE);
                 getInput().setPointer(AndroidUtilKt.getScreenWidth() / 2, AndroidUtilKt.getScreenHeight() / 2, "Gyro");
                 if (menuSetting.isPhysicalMouseMode()) {
-                    getInput().getFocusableView().releasePointerCapture();
-                    getInput().getFocusableView().clearFocus();
+                    View focusable = getInput().getFocusableView();
+                    if (focusable != null) {
+                        focusable.releasePointerCapture();
+                        focusable.clearFocus();
+                    }
                 } else {
                     // 游戏退出捕获时系统可能顺带释放 pointer capture，立即补回
                     getInput().ensurePointerCapture();
@@ -1076,8 +1079,11 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
                     gameItemBar.setVisibility(View.VISIBLE);
                 }
                 if (menuSetting.isPhysicalMouseMode()) {
-                    getInput().getFocusableView().requestFocus();
-                    getInput().getFocusableView().requestPointerCapture();
+                    View focusable = getInput().getFocusableView();
+                    if (focusable != null) {
+                        focusable.requestFocus();
+                        focusable.requestPointerCapture();
+                    }
                 } else {
                     getInput().ensurePointerCapture();
                 }
