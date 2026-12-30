@@ -1056,6 +1056,10 @@ fun SettingsScreen(
                     var checkingHzUpdates by remember { mutableStateOf(false) }
                     var hzCheckMessage by remember { mutableStateOf<String?>(null) }
                     var hzUiTick by remember { mutableStateOf(0) }
+                    val msgChecking = tr("Đang kiểm tra...", "Checking...")
+                    val msgConnErr = tr("Không thể kết nối GitHub", "Failed to reach GitHub")
+                    val msgUpToDate = tr("Đã ở phiên bản mới nhất", "All plugins up to date")
+                    val msgUpdatesFmt = tr("Có %d bản cập nhật mới", "%d update(s) available")
                     SettingsSectionCard(tr("Horizon Engine Plugins (${hzEngines.size})", "Horizon Engine Plugins (${hzEngines.size})")) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -1076,7 +1080,7 @@ fun SettingsScreen(
                                 enabled = !checkingHzUpdates && updatingHzPkg == null,
                                 onClick = {
                                     checkingHzUpdates = true
-                                    hzCheckMessage = tr("Đang kiểm tra...", "Checking...")
+                                    hzCheckMessage = msgChecking
                                     scope.launch {
                                         val ok = com.zalithfcl.horizon.HorizonEngineManager.refreshRegistry(context).isSuccess
                                         hzUiTick++
@@ -1086,9 +1090,9 @@ fun SettingsScreen(
                                                 com.zalithfcl.horizon.HorizonEngineManager.hasPluginUpdate(context, it)
                                         }
                                         hzCheckMessage = when {
-                                            !ok -> tr("Không thể kết nối GitHub", "Failed to reach GitHub")
-                                            updates > 0 -> tr("Có $updates bản cập nhật mới", "$updates update(s) available")
-                                            else -> tr("Đã ở phiên bản mới nhất", "All plugins up to date")
+                                            !ok -> msgConnErr
+                                            updates > 0 -> String.format(msgUpdatesFmt, updates)
+                                            else -> msgUpToDate
                                         }
                                     }
                                 }
