@@ -9,6 +9,9 @@ on:
       - '.github/scripts/patch_horizon.py'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-plugin:
     name: Build & Package Hidden Engine APK 26.3 (arm64-v8a)
@@ -285,3 +288,61 @@ jobs:
         with:
           name: horizon-engine-26.3-arm64-v8a
           path: /tmp/horizon-engine-26.3-arm64-v8a.apk
+
+      - name: Publish Hidden Plugin APK to GitHub Release & update horizon-engines.json
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="horizon-engine-26.3"
+          MC_VER="26.3"
+          APK="/tmp/horizon-engine-26.3-arm64-v8a.apk"
+          ENGINE_VER="$(python3 -c 'import re; t=open("/tmp/plugin/AndroidManifest.xml").read(); print(re.search(r"android:versionName=\"([^\"]+)\"", t).group(1))')"
+          SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          SIZE_MB="$(python3 -c 'import os, math; print(max(1, math.ceil(os.path.getsize("'"$APK"'") / (1024*1024))))')"
+          NOTES="Auto-built Horizon Engine Plugin ${ENGINE_VER} (MC ${MC_VER}, arm64-v8a). SHA256: \`${SHA256}\` (${SIZE_MB} MB)."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --title "Horizon Engine ${MC_VER} (${ENGINE_VER})" --notes "$NOTES" --prerelease
+          else
+            gh release create "$TAG" "$APK" --title "Horizon Engine ${MC_VER} (${ENGINE_VER})" --notes "$NOTES" --prerelease
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3; do
+            git fetch origin zalith2-ui
+            git checkout -B zalith2-ui origin/zalith2-ui
+            python3 - "$MC_VER" "$ENGINE_VER" "$SIZE_MB" "$SHA256" << 'PY'
+          import json, pathlib, sys
+          mc_ver, eng_ver, size_mb, sha256 = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+          p = pathlib.Path("horizon-engines.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          updated = False
+          for e in data.get("engines", []):
+              if e.get("mcVersion") == mc_ver:
+                  e["engineVersion"] = eng_ver
+                  e["sizeMb"] = size_mb
+                  e["sha256"] = sha256
+                  updated = True
+          if updated:
+              p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+              print(f"[OK] Updated horizon-engines.json for {mc_ver} -> {eng_ver} ({size_mb} MB)")
+          else:
+              print(f"[WARN] Entry for {mc_ver} not found in horizon-engines.json")
+          PY
+            if git diff --quiet horizon-engines.json; then
+              echo "horizon-engines.json already up to date."
+              break
+            fi
+            git add horizon-engines.json
+            git commit -m "chore(engines): auto-update ${MC_VER} to ${ENGINE_VER} [skip ci]"
+            if git push origin HEAD:zalith2-ui; then
+              break
+            fi
+            echo "Push conflict, retrying ($i/3)..."
+            sleep 3
+          done
+
