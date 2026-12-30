@@ -1053,75 +1053,127 @@ fun SettingsScreen(
                     val hzEngines by com.zalithfcl.horizon.HorizonEngineManager.entries.collectAsStateWithLifecycle()
                     var updatingHzPkg by remember { mutableStateOf<String?>(null) }
                     var updatingHzProgress by remember { mutableStateOf(0f) }
+                    var checkingHzUpdates by remember { mutableStateOf(false) }
+                    var hzCheckMessage by remember { mutableStateOf<String?>(null) }
+                    var hzUiTick by remember { mutableStateOf(0) }
                     SettingsSectionCard(tr("Horizon Engine Plugins (${hzEngines.size})", "Horizon Engine Plugins (${hzEngines.size})")) {
-                        hzEngines.forEach { entry ->
-                            val installed = com.zalithfcl.horizon.HorizonEngineManager.isPluginInstalled(context, entry)
-                            val installedVer = com.zalithfcl.horizon.HorizonEngineManager.getInstalledPluginVersion(context, entry)
-                            val hasUpdate = com.zalithfcl.horizon.HorizonEngineManager.hasPluginUpdate(context, entry)
-                            val isUpdatingThis = updatingHzPkg == entry.packageName
-                            val statusText = when {
-                                entry.isBuiltin -> tr("Tích hợp sẵn", "Built-in")
-                                isUpdatingThis -> tr("Đang tải ${(updatingHzProgress * 100).toInt()}%...", "Downloading ${(updatingHzProgress * 100).toInt()}%...")
-                                hasUpdate -> tr("Có bản mới: ${installedVer ?: "?"} → ${entry.engineVersion}", "Update: ${installedVer ?: "?"} → ${entry.engineVersion}")
-                                installed -> tr("Đã cài đặt (${installedVer ?: entry.engineVersion})", "Installed (${installedVer ?: entry.engineVersion})")
-                                else -> tr("Chưa cài đặt", "Not installed")
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "Horizon Rust MC ${entry.mcVersion} (${entry.engineVersion})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        "$statusText • ${entry.packageName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = when {
-                                            hasUpdate -> MaterialTheme.colorScheme.tertiary
-                                            installed -> MaterialTheme.colorScheme.primary
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (!entry.isBuiltin && hasUpdate && !isUpdatingThis) {
-                                    androidx.compose.material3.TextButton(
-                                        enabled = updatingHzPkg == null,
-                                        onClick = {
-                                            updatingHzPkg = entry.packageName
-                                            updatingHzProgress = 0f
-                                            scope.launch {
-                                                com.zalithfcl.horizon.HorizonEngineManager.downloadAndInstallPlugin(
-                                                    context = context,
-                                                    entry = entry,
-                                                    onProgress = { p -> updatingHzProgress = p }
-                                                )
-                                                updatingHzPkg = null
-                                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                hzCheckMessage ?: tr(
+                                    "Kiểm tra phiên bản plugin mới nhất từ GitHub",
+                                    "Check latest plugin versions from GitHub"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            androidx.compose.material3.TextButton(
+                                enabled = !checkingHzUpdates && updatingHzPkg == null,
+                                onClick = {
+                                    checkingHzUpdates = true
+                                    hzCheckMessage = tr("Đang kiểm tra...", "Checking...")
+                                    scope.launch {
+                                        val ok = com.zalithfcl.horizon.HorizonEngineManager.refreshRegistry(context).isSuccess
+                                        hzUiTick++
+                                        checkingHzUpdates = false
+                                        val updates = com.zalithfcl.horizon.HorizonEngineManager.entries.value.count {
+                                            !it.isBuiltin && com.zalithfcl.horizon.HorizonEngineManager.isPluginInstalled(context, it) &&
+                                                com.zalithfcl.horizon.HorizonEngineManager.hasPluginUpdate(context, it)
                                         }
-                                    ) {
-                                        Text(tr("Cập nhật", "Update"))
+                                        hzCheckMessage = when {
+                                            !ok -> tr("Không thể kết nối GitHub", "Failed to reach GitHub")
+                                            updates > 0 -> tr("Có $updates bản cập nhật mới", "$updates update(s) available")
+                                            else -> tr("Đã ở phiên bản mới nhất", "All plugins up to date")
+                                        }
                                     }
                                 }
-                                if (!entry.isBuiltin && installed) {
-                                    IconButton(onClick = {
-                                        runCatching {
-                                            val intent = android.content.Intent(
-                                                android.content.Intent.ACTION_DELETE,
-                                                android.net.Uri.parse("package:${entry.packageName}")
-                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            context.startActivity(intent)
-                                        }
-                                    }) {
-                                        Icon(
-                                            Icons.Rounded.Delete,
-                                            contentDescription = tr("Gỡ cài đặt", "Uninstall"),
-                                            tint = MaterialTheme.colorScheme.error
+                            ) {
+                                Text(
+                                    if (checkingHzUpdates) tr("Đang kiểm tra...", "Checking...")
+                                    else tr("Kiểm tra cập nhật", "Check updates")
+                                )
+                            }
+                        }
+                        hzUiTick.let { _ ->
+                            hzEngines.forEach { entry ->
+                                val installed = com.zalithfcl.horizon.HorizonEngineManager.isPluginInstalled(context, entry)
+                                val installedVer = com.zalithfcl.horizon.HorizonEngineManager.getInstalledPluginVersion(context, entry)
+                                val hasUpdate = com.zalithfcl.horizon.HorizonEngineManager.hasPluginUpdate(context, entry)
+                                val isUpdatingThis = updatingHzPkg == entry.packageName
+                                val needsAction = !entry.isBuiltin && (!installed || hasUpdate)
+                                val statusText = when {
+                                    entry.isBuiltin -> tr("Tích hợp sẵn", "Built-in")
+                                    isUpdatingThis -> tr("Đang tải ${(updatingHzProgress * 100).toInt()}%...", "Downloading ${(updatingHzProgress * 100).toInt()}%...")
+                                    hasUpdate -> tr("Có bản mới: ${installedVer ?: "?"} → ${entry.engineVersion}", "Update: ${installedVer ?: "?"} → ${entry.engineVersion}")
+                                    installed -> tr("Đã cài đặt (${installedVer ?: entry.engineVersion})", "Installed (${installedVer ?: entry.engineVersion})")
+                                    else -> tr("Chưa cài đặt (${entry.sizeMb} MB)", "Not installed (${entry.sizeMb} MB)")
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Horizon Rust MC ${entry.mcVersion} (${entry.engineVersion})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
                                         )
+                                        Text(
+                                            "$statusText • ${entry.packageName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = when {
+                                                hasUpdate -> MaterialTheme.colorScheme.tertiary
+                                                installed -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (needsAction && !isUpdatingThis) {
+                                        androidx.compose.material3.TextButton(
+                                            enabled = updatingHzPkg == null,
+                                            onClick = {
+                                                updatingHzPkg = entry.packageName
+                                                updatingHzProgress = 0f
+                                                scope.launch {
+                                                    com.zalithfcl.horizon.HorizonEngineManager.downloadAndInstallPlugin(
+                                                        context = context,
+                                                        entry = entry,
+                                                        onProgress = { p -> updatingHzProgress = p }
+                                                    )
+                                                    updatingHzPkg = null
+                                                    hzUiTick++
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                if (installed) tr("Cập nhật", "Update")
+                                                else tr("Cài đặt", "Install")
+                                            )
+                                        }
+                                    }
+                                    if (!entry.isBuiltin && installed) {
+                                        IconButton(onClick = {
+                                            runCatching {
+                                                val intent = android.content.Intent(
+                                                    android.content.Intent.ACTION_DELETE,
+                                                    android.net.Uri.parse("package:${entry.packageName}")
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                context.startActivity(intent)
+                                            }
+                                        }) {
+                                            Icon(
+                                                Icons.Rounded.Delete,
+                                                contentDescription = tr("Gỡ cài đặt", "Uninstall"),
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
                                     }
                                 }
                             }
