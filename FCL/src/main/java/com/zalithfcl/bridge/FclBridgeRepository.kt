@@ -2189,13 +2189,55 @@ class FclBridgeRepository(private val context: Context) {
             }
         }
 
+    private fun horizonVersionKey(versionId: String): String =
+        versionId.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_")
+
+    private fun horizonPerVersionDir(gameDir: File, baseName: String, versionId: String): File {
+        val perVerDir = File(gameDir, "$baseName-${horizonVersionKey(versionId)}")
+        if (!perVerDir.exists()) {
+            perVerDir.mkdirs()
+            val legacy = File(gameDir, baseName)
+            if (legacy.isDirectory) {
+                runCatching {
+                    legacy.listFiles()?.forEach { src ->
+                        val dst = File(perVerDir, src.name)
+                        if (src.isDirectory) src.copyRecursively(dst, overwrite = true)
+                        else src.copyTo(dst, overwrite = true)
+                    }
+                }
+            }
+        }
+        return perVerDir
+    }
+
+    private fun syncDirContents(srcDir: File, dstDir: File) {
+        dstDir.mkdirs()
+        val srcFiles = srcDir.listFiles().orEmpty()
+        val keepNames = srcFiles.map { it.name }.toSet()
+        dstDir.listFiles()?.forEach { existing ->
+            if (existing.name !in keepNames) {
+                existing.deleteRecursively()
+            }
+        }
+        for (src in srcFiles) {
+            val dst = File(dstDir, src.name)
+            if (src.isDirectory) {
+                syncDirContents(src, dst)
+            } else if (!dst.isFile || dst.length() != src.length() || dst.lastModified() < src.lastModified()) {
+                src.copyTo(dst, overwrite = true)
+                dst.setLastModified(src.lastModified())
+            }
+        }
+    }
+
     fun horizonItemTargetDir(versionId: String, kind: String): File {
         val runDir = runCatching { getRunDirForVersion(versionId) }.getOrElse { File(context.filesDir, "game") }
+        val gameDir = File(context.filesDir, "game")
         return when (kind) {
             "shader", "shaderpack" -> File(runDir, "shaderpacks")
             "resourcepack" -> File(runDir, "resourcepacks")
-            "modpack" -> File(context.filesDir, "game/horizon-modpacks")
-            else -> File(context.filesDir, "game/horizon-mods")
+            "modpack" -> if (versionId.isNotBlank()) horizonPerVersionDir(gameDir, "horizon-modpacks", versionId) else File(gameDir, "horizon-modpacks")
+            else -> if (versionId.isNotBlank()) horizonPerVersionDir(gameDir, "horizon-mods", versionId) else File(gameDir, "horizon-mods")
         }
     }
 
@@ -2235,7 +2277,7 @@ class FclBridgeRepository(private val context: Context) {
                 }
                 if (item.kind == "mod") {
                     val modId = readHorizonModId(dest) ?: item.id
-                    setHorizonModEnabled(modId, true)
+                    setHorizonModEnabled(modId, true, versionId)
                 }
                 dest
             }
@@ -2310,7 +2352,16 @@ class FclBridgeRepository(private val context: Context) {
 
     private fun syncHorizonModsTxt(gameDir: File, versionId: String? = null) {
         runCatching {
-            val modsDir = File(gameDir, "horizon-mods")
+            val activeModsDir = File(gameDir, "horizon-mods")
+            val modsDir = if (!versionId.isNullOrBlank()) {
+                val perVerMods = horizonPerVersionDir(gameDir, "horizon-mods", versionId)
+                val perVerPacks = horizonPerVersionDir(gameDir, "horizon-modpacks", versionId)
+                syncDirContents(perVerMods, activeModsDir)
+                syncDirContents(perVerPacks, File(gameDir, "horizon-modpacks"))
+                perVerMods
+            } else {
+                activeModsDir
+            }
             if (!modsDir.isDirectory) return
             val states = readHorizonModStates(versionId).toMutableMap()
             var changed = false
