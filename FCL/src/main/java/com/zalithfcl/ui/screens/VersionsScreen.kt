@@ -1000,6 +1000,18 @@ private fun VersionSettingsView(
                                     Spacer(Modifier.width(6.dp))
                                     Text(tr("Khởi chạy Horizon Rust (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})", "Launch Horizon Rust (${if (horizonBackend == "gl") "OpenGL" else "Vulkan"})"))
                                 }
+                                OutlinedButton(
+                                    onClick = {
+                                        repository.clearHorizonPreparedResources(versionId)
+                                        repository.launchHorizon(loaderCtx, horizonBackend, versionId)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(tr("Biên dịch lại tài nguyên (Prepare)", "Re-prepare resources"))
+                                }
                                 Text(
                                     tr("Nguồn tải riêng của Horizon: horizon-rust.github.io/horizon-mods/index.json (đã tự động lọc gói tương thích Android: .hshader, .zip shaderpack/resourcepack, .hmod WASM/content).", "Horizon registry: horizon-rust.github.io/horizon-mods/index.json (auto-filtered for Android: .hshader, .zip packs, .hmod WASM/content)."),
                                     style = MaterialTheme.typography.bodySmall,

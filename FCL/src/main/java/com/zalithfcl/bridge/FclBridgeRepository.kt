@@ -2433,6 +2433,17 @@ class FclBridgeRepository(private val context: Context) {
         }
     }
 
+    fun clearHorizonPreparedResources(versionId: String) {
+        val mcVer = getHorizonGameVersion(versionId)
+        val filesDir = context.filesDir
+        runCatching { File(filesDir, "horizon-$mcVer/.local/horizon-client/$mcVer").deleteRecursively() }
+        runCatching { File(filesDir, "horizon/.local/horizon-client/$mcVer").deleteRecursively() }
+        runCatching { File(filesDir, "horizon-$mcVer/.local/prepared-$mcVer").delete() }
+        if (mcVer == "26.3") {
+            runCatching { File(filesDir, "horizon/.local/prepared-by-app").delete() }
+        }
+    }
+
     private fun ensureHorizonJre25(ctx: Context) {
         val jreDir = File(ctx.filesDir, "runtimes/jre-25")
         val libJli = File(jreDir, "lib/libjli.so")
