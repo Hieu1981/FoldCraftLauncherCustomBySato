@@ -79,8 +79,8 @@ android {
         applicationId = "com.tungsten.fcl.custombysato"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1377
-        versionName = "beta.0.0.9"
+        versionCode = 1378
+        versionName = "beta.0.0.9.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
