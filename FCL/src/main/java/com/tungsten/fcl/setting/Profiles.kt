@@ -155,6 +155,14 @@ object Profiles {
             _selectedProfile.value = profiles[0]
         } else {
             ConfigHolder.config().selectedProfile = profile.name
+            runCatching {
+                val profileLogDir = File(profile.gameDir, "logs")
+                profileLogDir.mkdirs()
+                if (profileLogDir.isDirectory && profileLogDir.canWrite()) {
+                    FCLPath.LOG_DIR = profileLogDir.absolutePath
+                    com.tungsten.fclcore.util.Logging.setLogFolder(profileLogDir.toPath())
+                }
+            }
             profile.gameDir.resolve(".nomedia").let {
                 if (!it.exists()) {
                     runCatching {

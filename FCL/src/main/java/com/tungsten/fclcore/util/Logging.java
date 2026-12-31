@@ -53,6 +53,32 @@ public final class Logging {
         return message;
     }
 
+    private static FileHandler activeFileHandler;
+
+    public static synchronized void setLogFolder(Path logFolder) {
+        try {
+            if (Files.isRegularFile(logFolder))
+                Files.delete(logFolder);
+
+            Files.createDirectories(logFolder);
+            FileHandler newHandler = new FileHandler(logFolder.resolve("fcl.log").toAbsolutePath().toString());
+            newHandler.setLevel(Level.FINEST);
+            newHandler.setFormatter(new DefaultFormatter());
+            newHandler.setEncoding("UTF-8");
+            if (activeFileHandler != null) {
+                LOG.removeHandler(activeFileHandler);
+                try {
+                    activeFileHandler.close();
+                } catch (Exception ignored) {
+                }
+            }
+            activeFileHandler = newHandler;
+            LOG.addHandler(newHandler);
+        } catch (IOException e) {
+            System.err.println("Unable to create fcl.log\n" + StringUtils.getStackTrace(e));
+        }
+    }
+
     public static void start(Path logFolder) {
         LOG.setLevel(Level.ALL);
         LOG.setUseParentHandlers(false);
@@ -62,19 +88,7 @@ public final class Logging {
         });
 
         DefaultFormatter formatter = new DefaultFormatter();
-        try {
-            if (Files.isRegularFile(logFolder))
-                Files.delete(logFolder);
-
-            Files.createDirectories(logFolder);
-            FileHandler fileHandler = new FileHandler(logFolder.resolve("fcl.log").toAbsolutePath().toString());
-            fileHandler.setLevel(Level.FINEST);
-            fileHandler.setFormatter(formatter);
-            fileHandler.setEncoding("UTF-8");
-            LOG.addHandler(fileHandler);
-        } catch (IOException e) {
-            System.err.println("Unable to create fcl.log\n" + StringUtils.getStackTrace(e));
-        }
+        setLogFolder(logFolder);
 
         ConsoleHandler consoleHandler = new ConsoleHandler();
         consoleHandler.setFormatter(formatter);
