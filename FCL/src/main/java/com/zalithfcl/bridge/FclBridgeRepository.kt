@@ -2054,7 +2054,8 @@ class FclBridgeRepository(private val context: Context) {
         val text = sb.toString().trim()
         if (text.isNotEmpty()) {
             runCatching {
-                val outDir = File("/storage/emulated/0/FCL/log")
+                val logDirPath = FCLPath.LOG_DIR?.takeIf { it.isNotBlank() } ?: "/storage/emulated/0/FCL/log"
+                val outDir = File(logDirPath)
                 outDir.mkdirs()
                 File(outDir, "horizon-latest.log").writeText(text)
             }
