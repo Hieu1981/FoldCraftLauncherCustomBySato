@@ -2524,6 +2524,8 @@ class FclBridgeRepository(private val context: Context) {
             val launcherDir = File(activityContext.filesDir, "launcher")
             launcherDir.mkdirs()
             File(launcherDir, "fcl_horizon_backend.txt").writeText(if (backend == "gl") "gl" else "vulkan")
+            val logDirPath = FCLPath.LOG_DIR?.takeIf { it.isNotBlank() } ?: "/storage/emulated/0/FCL/log"
+            File(launcherDir, "fcl_log_dir.txt").writeText(logDirPath)
         }
         // Apply HDR10 & hardware ray queries preference to horizon-graphics.txt.
         val safeVulkan = getHorizonSafeVulkan()
