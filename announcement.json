@@ -1,6 +1,6 @@
 {
   "id": 3,
-  "enabled": true,
+  "enabled": false,
   "title": "Cập nhật beta0.0.3 — Message from Sato",
   "message": "Đã có bản cập nhật beta0.0.3!\n• Chọn Vanilla hoặc Mod Loader (Fabric, Forge, NeoForge, Quilt, OptiFine) ngay khi tải phiên bản Minecraft.\n• Hỗ trợ cập nhật, thay đổi hoặc gỡ Mod Loader cho các phiên bản đã cài.\n• Phân trang 10 phiên bản/trang trong mục tải Mod kèm thanh lọc Release/Beta/Alpha ghim nổi.\n• Tính năng đăng nhập Microsoft vẫn đang chờ Mojang phê duyệt.\n• Góp ý / báo lỗi qua email: ikawa.sato000@gmail.com\n\nEnglish:\nUpdate beta0.0.3 is out!\n• Choose Vanilla or Mod Loaders (Fabric, Forge, NeoForge, Quilt, OptiFine) when downloading a Minecraft version.\n• Update, change, or remove Mod Loaders for installed versions.\n• 10-per-page pagination & sticky Release/Beta/Alpha filters in mod downloads.\n• Microsoft login is still awaiting Mojang approval.\n• Feedback: ikawa.sato000@gmail.com",
   "actionText": "Xem bản phát hành",
