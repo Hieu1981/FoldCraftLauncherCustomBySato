@@ -2054,13 +2054,19 @@ class FclBridgeRepository(private val context: Context) {
         val text = sb.toString().trim()
         if (text.isNotEmpty()) {
             runCatching {
-                val logDirPath = FCLPath.LOG_DIR?.takeIf { it.isNotBlank() } ?: "/storage/emulated/0/FCL/log"
-                val outDir = File(logDirPath)
+                val outDir = getHorizonLogDir()
                 outDir.mkdirs()
                 File(outDir, "horizon-latest.log").writeText(text)
             }
         }
         return text.takeIf { hasNewCrash }
+    }
+
+    private fun getHorizonLogDir(): File {
+        val baseDir = runCatching { currentProfile().repository.baseDirectory }.getOrNull()
+        if (baseDir != null) return File(baseDir, "logs")
+        val fallback = FCLPath.LOG_DIR?.takeIf { it.isNotBlank() } ?: "/storage/emulated/0/FCL/log"
+        return File(fallback)
     }
 
     fun getHorizonGameVersion(versionId: String?): String {
@@ -2535,7 +2541,7 @@ class FclBridgeRepository(private val context: Context) {
             val launcherDir = File(activityContext.filesDir, "launcher")
             launcherDir.mkdirs()
             File(launcherDir, "fcl_horizon_backend.txt").writeText(if (backend == "gl") "gl" else "vulkan")
-            val logDirPath = FCLPath.LOG_DIR?.takeIf { it.isNotBlank() } ?: "/storage/emulated/0/FCL/log"
+            val logDirPath = getHorizonLogDir().apply { mkdirs() }.absolutePath
             File(launcherDir, "fcl_log_dir.txt").writeText(logDirPath)
         }
         // Apply HDR10 & hardware ray queries preference to horizon-graphics.txt.
