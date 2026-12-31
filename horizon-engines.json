@@ -5,10 +5,10 @@
       "mcVersion": "26.3",
       "engineVersion": "26.3-beta.3",
       "packageName": "com.tungsten.fcl.horizon.v26_3",
-      "apkUrl": "https://github.com/Hieu1981/FoldCraftLauncherCustomBySato/releases/download/horizon-engine-26.3/horizon-engine-26.3-arm64-v8a.apk",
+      "apkUrl": "https://github.com/Hieu1981/FoldCraftLauncherCustomBySato/releases/download/horizon-engine-26.3-beta.3/horizon-engine-26.3-arm64-v8a.apk",
       "manifestUrl": "https://piston-meta.mojang.com/v1/packages/11f1aefe473eefba0af62e3286c33b692807b2eb/26.3.json",
       "sizeMb": 125,
-      "sha256": "1782288c3d5bb33ae11502ca765a82180b348a688e9f3c344e351a5ca6ee38b3"
+      "sha256": "ff96814475ad087fbdea6acda92d564dd3cf7e62415d054eedea34287cd55d7b"
     },
     {
       "mcVersion": "26.4.1",
