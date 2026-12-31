@@ -2679,21 +2679,33 @@ class FclBridgeRepository(private val context: Context) {
                     if (fcl263 != null) {
                         val fclBase = repo.baseDirectory
                         val srcVer = repo.getVersionRoot(fcl263.id)
-                        File(srcVer, "${fcl263.id}.jar").takeIf { it.exists() }
-                            ?.copyTo(File(dstVer, "$targetMcVer.jar"), overwrite = true)
-                        val srcLibs = File(fclBase, "libraries")
-                        val dstLibs = File(horizonMcDir, "libraries")
-                        if (srcLibs.exists() && !dstLibs.exists()) srcLibs.copyRecursively(dstLibs, overwrite = false)
-                        val srcAssets = File(fclBase, "assets")
-                        val dstAssets = File(horizonMcDir, "assets")
-                        if (srcAssets.exists() && !dstAssets.exists()) srcAssets.copyRecursively(dstAssets, overwrite = false)
+                        runCatching {
+                            File(srcVer, "${fcl263.id}.jar").takeIf { it.exists() }
+                                ?.copyTo(File(dstVer, "$targetMcVer.jar"), overwrite = true)
+                        }
                         val localJson = File(srcVer, "${fcl263.id}.json").takeIf { it.exists() }
                         if (localJson != null) {
-                            val jsonBytes = localJson.readBytes()
-                            File(dstVer, "$targetMcVer.json").writeBytes(jsonBytes)
-                            val manifestDst = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
-                            manifestDst.parentFile?.mkdirs()
-                            manifestDst.writeBytes(jsonBytes)
+                            runCatching {
+                                val jsonBytes = localJson.readBytes()
+                                File(dstVer, "$targetMcVer.json").writeBytes(jsonBytes)
+                                val manifestDstLocal = File(activityContext.filesDir, "horizon/.local/minecraft/$targetMcVer/manifest.json")
+                                manifestDstLocal.parentFile?.mkdirs()
+                                manifestDstLocal.writeBytes(jsonBytes)
+                            }
+                        }
+                        runCatching {
+                            val srcLibs = File(fclBase, "libraries")
+                            val dstLibs = File(horizonMcDir, "libraries")
+                            if (srcLibs.isDirectory) {
+                                srcLibs.copyRecursively(dstLibs, overwrite = false) { _, _ -> kotlin.io.OnErrorAction.SKIP }
+                            }
+                        }
+                        runCatching {
+                            val srcAssets = File(fclBase, "assets")
+                            val dstAssets = File(horizonMcDir, "assets")
+                            if (srcAssets.isDirectory) {
+                                srcAssets.copyRecursively(dstAssets, overwrite = false) { _, _ -> kotlin.io.OnErrorAction.SKIP }
+                            }
                         }
                     }
                     val manifestDst = File(activityContext.filesDir, "horizon-$targetMcVer/.local/minecraft/$targetMcVer/manifest.json")
