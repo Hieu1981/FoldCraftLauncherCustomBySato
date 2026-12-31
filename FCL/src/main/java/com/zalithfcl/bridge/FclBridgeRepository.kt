@@ -2432,6 +2432,69 @@ class FclBridgeRepository(private val context: Context) {
         }
     }
 
+    private fun ensureHorizonJre25(ctx: Context) {
+        val jreDir = File(ctx.filesDir, "runtimes/jre-25")
+        val libJli = File(jreDir, "lib/libjli.so")
+        if (libJli.isFile) return
+        runCatching {
+            val tmpDir = File(ctx.filesDir, "runtimes/.jre-25-tmp")
+            if (tmpDir.exists()) tmpDir.deleteRecursively()
+            tmpDir.mkdirs()
+            val tmpCanon = tmpDir.canonicalPath + File.separator
+            ctx.assets.open("jre-25.zip").use { raw ->
+                java.util.zip.ZipInputStream(java.io.BufferedInputStream(raw)).use { zis ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        var name = entry.name.replace('\\', '/').trimStart('/')
+                        if (name.startsWith("jre-25/")) name = name.removePrefix("jre-25/")
+                        if (name.isEmpty()) {
+                            zis.closeEntry()
+                            continue
+                        }
+                        val outFile = File(tmpDir, name)
+                        if (!outFile.canonicalPath.startsWith(tmpCanon)) {
+                            zis.closeEntry()
+                            continue
+                        }
+                        if (entry.isDirectory) {
+                            outFile.mkdirs()
+                        } else {
+                            outFile.parentFile?.mkdirs()
+                            outFile.outputStream().use { fos ->
+                                while (true) {
+                                    val n = zis.read(buf)
+                                    if (n <= 0) break
+                                    fos.write(buf, 0, n)
+                                }
+                            }
+                            if (name.startsWith("bin/") || name.endsWith(".so")) {
+                                outFile.setExecutable(true, false)
+                            }
+                        }
+                        zis.closeEntry()
+                    }
+                }
+            }
+            // Handle archives with a single unknown top-level wrapper folder
+            val extractRoot = if (File(tmpDir, "lib/libjli.so").isFile) {
+                tmpDir
+            } else {
+                tmpDir.listFiles()?.firstOrNull { it.isDirectory && File(it, "lib/libjli.so").isFile } ?: tmpDir
+            }
+            if (File(extractRoot, "lib/libjli.so").isFile) {
+                if (jreDir.exists()) jreDir.deleteRecursively()
+                jreDir.parentFile?.mkdirs()
+                if (!extractRoot.renameTo(jreDir)) {
+                    extractRoot.copyRecursively(jreDir, overwrite = true)
+                }
+            }
+            if (tmpDir.exists()) tmpDir.deleteRecursively()
+        }.onFailure { err ->
+            android.util.Log.e("HorizonJre25", "Failed to extract jre-25.zip", err)
+        }
+    }
+
     fun launchHorizon(activityContext: Context, backendOverride: String? = null, versionIdOverride: String? = null) {
         dumpAndReadHorizonCrashLog()
         if (android.os.Build.VERSION.SDK_INT < 29) {
@@ -2559,6 +2622,7 @@ class FclBridgeRepository(private val context: Context) {
                 .show()
         }.getOrNull()
         Thread {
+            ensureHorizonJre25(activityContext)
             runCatching {
                 val launcherDir = File(activityContext.filesDir, "launcher")
                 launcherDir.mkdirs()
