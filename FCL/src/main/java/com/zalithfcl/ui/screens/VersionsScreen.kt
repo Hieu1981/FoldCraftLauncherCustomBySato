@@ -2376,7 +2376,7 @@ private fun readJavaModRowMeta(file: java.io.File): JavaModRowMeta {
                             .find(text)?.groupValues?.get(1)?.trim()
                         version = Regex("""^\s*version\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE)
                             .find(text)?.groupValues?.get(1)?.trim()
-                            ?.takeIf { !it.startsWith("${") }
+                            ?.takeIf { !it.startsWith("$" + "{") }
                         pageUrl = Regex("""^\s*displayURL\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE)
                             .find(text)?.groupValues?.get(1)?.trim()
                         iconPath = Regex("""^\s*logoFile\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE)
