@@ -832,6 +832,16 @@ private fun VersionSettingsView(
                             else -> tr("Chưa có gói shader", "No shaderpacks")
                         }
                         val subDir = remember(runDir, folderName) { runDir?.let { java.io.File(it, folderName) } }
+                        var localModMap by remember(versionId, activeTab) {
+                            mutableStateOf<Map<String, LocalModSummary>>(emptyMap())
+                        }
+                        LaunchedEffect(versionId, activeTab, resTick) {
+                            if (activeTab == "mods") {
+                                localModMap = repository.loadModsForVersion(versionId).associateBy { it.fileName }
+                            } else {
+                                localModMap = emptyMap()
+                            }
+                        }
                         val q = resQuery.trim().lowercase()
                         val entries = remember(subDir, activeTab, resTick, q) {
                             subDir?.listFiles()
@@ -929,22 +939,14 @@ private fun VersionSettingsView(
                                             }
                                         }
                                         val openModPage: () -> Unit = {
-                                            val rawUrl = modMeta?.pageUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                                            val fallbackQuery = (modMeta?.displayName ?: file.name
-                                                .removeSuffix(".disabled")
-                                                .removeSuffix(".jar")
-                                                .substringBefore("-")
-                                                .substringBefore("+"))
-                                            val targetUrl = rawUrl ?: "https://modrinth.com/mods?q=${android.net.Uri.encode(fallbackQuery)}"
-                                            runCatching {
-                                                val intent = android.content.Intent(
-                                                    android.content.Intent.ACTION_VIEW,
-                                                    android.net.Uri.parse(targetUrl)
-                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                loaderCtx.startActivity(intent)
+                                            val matched = localModMap[file.name]
+                                            if (matched != null) {
+                                                onOpenDownloadMod(matched)
+                                            } else {
+                                                onOpenDownload()
                                             }
                                         }
-                                        val openModDesc = tr("Mở trang mod", "Open mod page")
+                                        val openModDesc = tr("Đi tới trang tải mod", "Go to download page")
                                         val deleteDesc = tr("Xóa", "Delete")
                                         val disabledLabel = tr("Đã tắt", "Disabled")
                                         Row(
@@ -955,10 +957,6 @@ private fun VersionSettingsView(
                                                     MaterialTheme.colorScheme.surfaceContainerHigh.copy(
                                                         alpha = if (isJavaMod && !isEnabled) 0.35f else 0.6f
                                                     )
-                                                )
-                                                .then(
-                                                    if (isJavaMod) Modifier.clickable(onClick = openModPage)
-                                                    else Modifier
                                                 )
                                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
