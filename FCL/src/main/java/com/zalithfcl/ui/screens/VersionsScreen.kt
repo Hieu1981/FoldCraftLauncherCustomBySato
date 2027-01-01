@@ -913,22 +913,141 @@ private fun VersionSettingsView(
                                     }
                                 } else {
                                     entries.forEach { file ->
+                                        val isJavaMod = activeTab == "mods" && file.isFile && (
+                                            file.name.endsWith(".jar", ignoreCase = true) ||
+                                                file.name.endsWith(".jar.disabled", ignoreCase = true)
+                                            )
+                                        val isEnabled = !file.name.endsWith(".disabled", ignoreCase = true)
+                                        var modMeta by remember(file.absolutePath, file.lastModified(), isJavaMod) {
+                                            mutableStateOf<JavaModRowMeta?>(null)
+                                        }
+                                        LaunchedEffect(file.absolutePath, file.lastModified(), isJavaMod) {
+                                            if (isJavaMod) {
+                                                modMeta = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                    readJavaModRowMeta(file)
+                                                }
+                                            }
+                                        }
+                                        val openModPage: () -> Unit = {
+                                            val rawUrl = modMeta?.pageUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                                            val fallbackQuery = (modMeta?.displayName ?: file.name
+                                                .removeSuffix(".disabled")
+                                                .removeSuffix(".jar")
+                                                .substringBefore("-")
+                                                .substringBefore("+"))
+                                            val targetUrl = rawUrl ?: "https://modrinth.com/mods?q=${android.net.Uri.encode(fallbackQuery)}"
+                                            runCatching {
+                                                val intent = android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(targetUrl)
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                loaderCtx.startActivity(intent)
+                                            }
+                                        }
+                                        val openModDesc = tr("Mở trang mod", "Open mod page")
+                                        val deleteDesc = tr("Xóa", "Delete")
+                                        val disabledLabel = tr("Đã tắt", "Disabled")
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+                                                .background(
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                                        alpha = if (isJavaMod && !isEnabled) 0.35f else 0.6f
+                                                    )
+                                                )
+                                                .then(
+                                                    if (isJavaMod) Modifier.clickable(onClick = openModPage)
+                                                    else Modifier
+                                                )
                                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            Icon(
-                                                if (file.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Layers,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                            Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                            if (isJavaMod) {
+                                                val bmp = modMeta?.icon
+                                                if (bmp != null) {
+                                                    Image(
+                                                        bitmap = bmp,
+                                                        contentDescription = null,
+                                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Extension,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(20.dp),
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                Icon(
+                                                    if (file.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Layers,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    modMeta?.displayName?.takeIf { isJavaMod && it.isNotBlank() } ?: file.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = if (isJavaMod) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isJavaMod && !isEnabled) 0.6f else 1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (isJavaMod) {
+                                                    val sub = buildString {
+                                                        if (!isEnabled) append("$disabledLabel • ")
+                                                        modMeta?.version?.takeIf { it.isNotBlank() }?.let { append("v$it • ") }
+                                                        append(file.name)
+                                                    }
+                                                    Text(
+                                                        sub,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (isJavaMod) {
+                                                IconButton(onClick = openModPage) {
+                                                    Icon(
+                                                        Icons.Rounded.OpenInNew,
+                                                        contentDescription = openModDesc,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                androidx.compose.material3.Switch(
+                                                    checked = isEnabled,
+                                                    onCheckedChange = { enable ->
+                                                        val targetName = if (enable) {
+                                                            file.name.removeSuffix(".disabled")
+                                                        } else {
+                                                            if (file.name.endsWith(".disabled", ignoreCase = true)) file.name else "${file.name}.disabled"
+                                                        }
+                                                        val target = java.io.File(file.parentFile, targetName)
+                                                        if (file.renameTo(target)) {
+                                                            resTick++
+                                                        }
+                                                    }
+                                                )
+                                            }
                                             IconButton(onClick = {
                                                 val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
                                                 if (ok) {
@@ -936,7 +1055,7 @@ private fun VersionSettingsView(
                                                     android.widget.Toast.makeText(loaderCtx, UiI18n.tr("Đã xóa ${file.name}", "Deleted ${file.name}"), android.widget.Toast.LENGTH_SHORT).show()
                                                 }
                                             }) {
-                                                Icon(Icons.Rounded.Delete, contentDescription = tr("Xóa", "Delete"), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Rounded.Delete, contentDescription = deleteDesc, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                             }
                                         }
                                     }
@@ -2205,3 +2324,87 @@ private fun LocalModsView(
         }
     }
 }
+
+private data class JavaModRowMeta(
+    val displayName: String? = null,
+    val version: String? = null,
+    val pageUrl: String? = null,
+    val icon: androidx.compose.ui.graphics.ImageBitmap? = null
+)
+
+private fun readJavaModRowMeta(file: java.io.File): JavaModRowMeta {
+    var displayName: String? = null
+    var version: String? = null
+    var pageUrl: String? = null
+    var iconPath: String? = null
+    var iconBitmap: androidx.compose.ui.graphics.ImageBitmap? = null
+    runCatching {
+        java.util.zip.ZipFile(file).use { zip ->
+            val fabricEntry = zip.getEntry("fabric.mod.json")
+            if (fabricEntry != null) {
+                val json = org.json.JSONObject(zip.getInputStream(fabricEntry).bufferedReader(Charsets.UTF_8).use { it.readText() })
+                displayName = json.optString("name").takeIf { it.isNotBlank() }
+                version = json.optString("version").takeIf { it.isNotBlank() }
+                val contact = json.optJSONObject("contact")
+                pageUrl = contact?.optString("homepage")?.takeIf { it.isNotBlank() }
+                    ?: contact?.optString("sources")?.takeIf { it.isNotBlank() }
+                val iconField = json.opt("icon")
+                iconPath = when (iconField) {
+                    is String -> iconField.takeIf { it.isNotBlank() }
+                    is org.json.JSONObject -> {
+                        val keys = iconField.keys().asSequence().toList()
+                        val best = keys.maxByOrNull { it.toIntOrNull() ?: 0 }
+                        best?.let { iconField.optString(it).takeIf { p -> p.isNotBlank() } }
+                    }
+                    else -> null
+                }
+            } else {
+                val quiltEntry = zip.getEntry("quilt.mod.json")
+                if (quiltEntry != null) {
+                    val root = org.json.JSONObject(zip.getInputStream(quiltEntry).bufferedReader(Charsets.UTF_8).use { it.readText() })
+                    val loader = root.optJSONObject("quilt_loader")
+                    val meta = loader?.optJSONObject("metadata")
+                    displayName = meta?.optString("name")?.takeIf { it.isNotBlank() }
+                    version = loader?.optString("version")?.takeIf { it.isNotBlank() }
+                    val contact = meta?.optJSONObject("contact")
+                    pageUrl = contact?.optString("homepage")?.takeIf { it.isNotBlank() }
+                        ?: contact?.optString("sources")?.takeIf { it.isNotBlank() }
+                    iconPath = meta?.optString("icon")?.takeIf { it.isNotBlank() }
+                } else {
+                    val tomlEntry = zip.getEntry("META-INF/neoforge.mods.toml") ?: zip.getEntry("META-INF/mods.toml")
+                    if (tomlEntry != null) {
+                        val text = zip.getInputStream(tomlEntry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        displayName = Regex("""^\s*displayName\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE)
+                            .find(text)?.groupValues?.get(1)?.trim()
+                        version = Regex("""^\s*version\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE)
+                            .find(text)?.groupValues?.get(1)?.trim()
+                            ?.takeIf { !it.startsWith("${") }
+                        pageUrl = Regex("""^\s*displayURL\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE)
+                            .find(text)?.groupValues?.get(1)?.trim()
+                        iconPath = Regex("""^\s*logoFile\s*=\s*["']([^"']+)["']""", RegexOption.MULTILINE)
+                            .find(text)?.groupValues?.get(1)?.trim()
+                    }
+                }
+            }
+
+            val candidates = buildList {
+                iconPath?.trimStart('/')?.let { add(it) }
+                add("icon.png")
+                add("logo.png")
+                add("pack.png")
+            }
+            for (cand in candidates) {
+                val entry = zip.getEntry(cand) ?: continue
+                if (entry.isDirectory || entry.size > 2 * 1024 * 1024L) continue
+                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp != null) {
+                    iconBitmap = bmp.asImageBitmap()
+                    break
+                }
+            }
+        }
+    }
+    return JavaModRowMeta(displayName = displayName, version = version, pageUrl = pageUrl, icon = iconBitmap)
+}
+
